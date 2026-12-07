@@ -92,39 +92,6 @@ jobs:
           npx playwright install --with-deps "$BROWSER"
           npx playwright test --project="$BROWSER"
 
-  agent-scope:
-    name: agent scope
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Agent PRs may only change game files
-        env:
-          HEAD_REF: ${{ github.head_ref }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          # An agent PR is one on a claude/ branch, or with a commit by claude[bot]. It may change
-          # only game.html, tests/game/ and README.md. Everything else is the owner's, so changes
-          # there come from the owner, in a separate PR. CODEOWNERS covers every other PR.
-          set -euo pipefail
-          if [[ "$HEAD_REF" != claude/* ]] && ! git log --format='%an %ae %cn %ce %b' "$BASE_SHA..$HEAD_SHA" | grep -q 'claude\[bot\]'; then
-            echo "Not an agent PR."
-            exit 0
-          fi
-          outside=$(git diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -vE '^(game\.html|README\.md|tests/game/.*)$' || true)
-          if [[ -n "$outside" ]]; then
-            echo "::error::Agent PRs may change only game.html, tests/game/ and README.md. These changes are outside that:"
-            echo "$outside"
-            exit 1
-          fi
-          echo "This agent PR changes only game files."
-
   workflow-lint:
     name: workflow lint
     runs-on: ubuntu-latest

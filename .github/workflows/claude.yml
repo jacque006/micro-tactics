@@ -25,7 +25,11 @@ jobs:
     runs-on: ubuntu-latest
     # Keep CLAUDE_CODE_OAUTH_TOKEN as a secret of this environment (deployment branches: main
     # only), not a repository secret, so no workflow edited in a PR can read it. See SECURITY.md.
-    environment: claude
+    # deployment: false keeps the environment's secret and branch rule but doesn't record a
+    # "deployment" every time Claude runs.
+    environment:
+      name: claude
+      deployment: false
     permissions:
       contents: write        # push claude/ branches (rulesets keep it off main)
       pull-requests: write   # open PRs and reply on them

@@ -9,7 +9,7 @@ The goal: whatever ends up in `game.html`, written by a person, by Claude, or by
 | `game.html`, `tests/game/`, `README.md` | agent and owner | the game itself, which is untrusted by design |
 | `shell/`, `tools/`, `tests/security/`, `tests/prepare.py`, `.github/`, `CLAUDE.md`, `SECURITY.md`, `CODEOWNERS`, `package.json`, `package-lock.json`, `.npmrc`, `playwright.config.js` | owner only | what the game can do, and how it is built, tested and published |
 
-CODEOWNERS puts every change in front of the owner. CI's `agent scope` check fails any PR on a `claude/` branch (or with a `claude[bot]` commit) that touches an owner-only path.
+CODEOWNERS puts every change in front of the owner. The `agent scope` check (`.github/workflows/agent-scope.yml`) fails any PR on a `claude/` branch (or with a `claude[bot]` commit) that touches an owner-only path. It runs only on pull requests: GitHub counts a skipped check as passing, so a check that branch pushes also reported, as skipped, could satisfy the requirement by itself.
 
 ## Walls: what the browser enforces
 
@@ -40,6 +40,7 @@ All of this lives inside the one file, so it holds the same way hosted on Pages,
 | Workflow | Runs on | Whose code | Token | Secrets |
 |---|---|---|---|---|
 | `ci.yml` | every PR and branch push | the PR's | read-only | none |
+| `agent-scope.yml` | every PR | the PR's | read-only | none |
 | `pages.yml` | after CI, daily, by hand | main's only | read (assemble), Pages (deploy), PR comments (comment) | none |
 | `claude.yml` | the owner's `@claude` on an issue or PR the owner (or Claude) opened | main's | contents, PRs and issues write; no workflows permission | Claude token, in the `claude` environment |
 
@@ -62,26 +63,39 @@ All of this lives inside the one file, so it holds the same way hosted on Pages,
 
 ## Settings the owner must apply
 
-These live in GitHub's settings, not in the repo, so no PR can set them.
+These live in GitHub's settings, not in the repo, so no PR can set them. The order matters in a few places.
 
-1. **Pages:** Settings → Pages → Source: **GitHub Actions**. Then delete the `gh-pages` branch. It is no longer served.
-2. **`github-pages` environment:** Settings → Environments → `github-pages` → Deployment branches: **main only**.
-3. **`claude` environment:** create it (or let the next agent run create it), and set Deployment branches to **main only**. Add `CLAUDE_CODE_OAUTH_TOKEN` there, then delete the repository-level secret of that name. Until you do, the agent keeps using the repository secret.
-4. **Actions:** Settings → Actions → General:
-   - Allow only actions created by GitHub, plus `anthropics/claude-code-action@*`.
-   - Tick **Require actions to be pinned to a full-length commit SHA**.
-   - Set Workflow permissions to **Read repository contents**.
-   - Untick **Allow GitHub Actions to create and approve pull requests**.
-   - For fork PRs, choose **Require approval for all external contributors**.
-5. **Ruleset for `main`:**
-   - Require a pull request, with code-owner review.
-   - Require the status checks `build`, `test (chromium)`, `agent scope` and `workflow lint`.
+### Before merging the PR that adds this setup
+
+1. **Ruleset for `main`** (Settings → Rules → Rulesets):
+   - Require a pull request, allow merge commits only (this keeps tests-first commit order visible), and require conversations to be resolved.
+   - Require the status checks `build`, `test (chromium)`, `agent scope` and `workflow lint`, each with **GitHub Actions** as the source, so nothing else can report a passing check under those names.
    - Block force pushes and deletion.
-   - While you're the only maintainer, add yourself as a bypass actor *for pull requests only*.
-6. **Ruleset for other branches** (recommended): target all branches except `claude/**` and `dependabot/**`, restrict creations and updates, and set bypass to repository admins. Then the agent can push only to `claude/` branches.
-7. **Who can reach the agent:** the workflow already ignores everyone but you. To keep strangers' text off your issues too, limit interactions to collaborators (Settings → Moderation; it expires, so renew it) or make the repo private.
-8. **Account:** use passkey or security-key 2FA, and turn on secret scanning push protection.
-9. **Custom domain** (optional): every project under `jacque006.github.io` shares one origin. So the shell's storage is shared, namespaced but not isolated, with any other game hosted there. A custom subdomain per game gives each one its own origin. Verify the domain in your account settings first.
+   - While you're the only maintainer, leave required approvals at 0 and add **no** bypass actors. You can still merge your own PRs, and nobody, you included, can merge past a failing check. A bypass would skip the status checks too, not just the review. When a second maintainer joins, require one approval and code-owner review.
+2. **Pages:** Settings → Pages → Source: **GitHub Actions**.
+3. **`github-pages` environment:** Settings → Environments → `github-pages` → Deployment branches: **main only**. Remove `gh-pages` if it's listed (branch deployments used it); otherwise deployments from `main` are refused.
+4. **Actions:** Settings → Actions → General:
+   - Allow actions created by GitHub, plus `anthropics/claude-code-action@*` and `oven-sh/setup-bun@*`. The Claude action runs `setup-bun` internally, and without it every agent run fails at startup.
+   - Tick **Require actions to be pinned to a full-length commit SHA**. Every action here is pinned, including the ones those actions call.
+   - Set Workflow permissions to **Read repository contents**, and untick **Allow GitHub Actions to create and approve pull requests**.
+   - Under approval for fork pull request workflows, choose **Require approval for all external contributors**.
+5. **Private vulnerability reporting:** Settings → Code security → enable it (see below).
+
+### Right after merging
+
+6. **Watch the first runs** in the Actions tab: `ci` on `main`, then `pages` (assemble, deploy, comment). The site should load at the Pages URL. If `deploy` is refused by the environment, fix step 3 and run `pages` again from the Actions tab.
+7. **Delete the `gh-pages` branch.** It's no longer served, and it still holds the old PR previews.
+8. **`claude` environment:** create it with Deployment branches **main only**, add `CLAUDE_CODE_OAUTH_TOKEN` there, then delete the repository-level secret of that name. Do this after merging: until then, `main`'s old workflow reads the repository secret. Rotating the token while you're at it is optional.
+9. **Test the agent end to end:** open a small issue and tag Claude. It should push a `claude/` branch, and the PR from it should pass `agent scope` and get a preview comment.
+
+### Recommended
+
+10. **Ruleset for other branches:** target all branches except the default branch, `claude/**` and `dependabot/**`; restrict creations and updates; bypass: Repository admin. Then the agent can push only to `claude/` branches.
+11. **The Claude GitHub App:** check its permissions (Settings → GitHub Apps → Claude → Configure) don't include Workflows, and think twice before approving a request for new permissions.
+12. **Who can reach the agent:** the workflow already ignores everyone but you. To keep strangers' text off your issues too, limit interactions to collaborators (Settings → Moderation; it expires, so renew it) or make the repo private.
+13. **Account:** use passkey or security-key 2FA, and keep secret scanning push protection on.
+14. **Later:** once Firefox and WebKit have stayed green for a while, make those two checks required too (see `ci.yml`).
+15. **Custom domain** (optional): every project under `jacque006.github.io` shares one origin. So the shell's storage is shared, namespaced but not isolated, with any other game hosted there. A custom subdomain per game gives each one its own origin. Verify the domain in your account settings first.
 
 ## Reporting a problem
 

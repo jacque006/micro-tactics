@@ -183,6 +183,11 @@ async function capture({ page: pageFile, scenario, outDir }) {
   const url = "http://127.0.0.1:" + server.address().port + "/";
   const browser = await chromium.launch({
     executablePath: process.env.PW_CHROMIUM_EXECUTABLE || undefined,
+    // The page runs PR code, so keep Chromium's own OS sandbox on (Playwright turns it off by
+    // default; tools/check_sandbox.js proves it's on in CI). CAPTURE_NO_SANDBOX=1 is for local
+    // machines that can't give Chromium a sandbox; CI never sets it. As root, Playwright turns
+    // the sandbox off regardless.
+    chromiumSandbox: process.env.CAPTURE_NO_SANDBOX !== "1",
     // Nothing but the local server is reachable: everything else goes to a closed port.
     proxy: { server: "http://127.0.0.1:9", bypass: "127.0.0.1" }
   });

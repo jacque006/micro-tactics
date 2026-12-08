@@ -236,7 +236,7 @@ function handlePoint(px, py) {
 }
 canvas.addEventListener("pointerdown", (ev) => {
   ev.preventDefault();
-  const r =canvas.getBoundingClientRect();
+  const r = canvas.getBoundingClientRect();
   handlePoint((ev.clientX - r.left) * VIEW_W / r.width, (ev.clientY - r.top) * VIEW_H / r.height);
 });
 
@@ -258,31 +258,45 @@ function drawSkeleton(x, y, eye, tint) {
   rect(x + 5, y + 12, 2, 2, tint); rect(x + 9, y + 12, 2, 2, tint);        // legs
 }
 
+// Heroes are skeletons too: the same bones, told apart by their gear and glowing blue eyes.
+const HERO_EYE = "#7fd6ff", HERO_BONE = "#efe8d0";
+
 function drawKnight(x, y) {
-  rect(x + 7, y + 1, 2, 2, "#c0392b");                                      // plume
-  rect(x + 5, y + 3, 6, 4, "#aab6c4"); rect(x + 6, y + 5, 4, 1, "#1a1410"); // helmet, visor
-  rect(x + 4, y + 7, 8, 5, "#7b8da0");                                      // armour
-  rect(x + 5, y + 12, 2, 2, "#4a5560"); rect(x + 9, y + 12, 2, 2, "#4a5560");
-  rect(x + 1, y + 7, 3, 5, "#2e5d9e"); rect(x + 2, y + 8, 1, 3, "#e6c34a"); // shield
+  drawSkeleton(x, y, HERO_EYE, HERO_BONE);
+  rect(x + 4, y + 1, 8, 3, "#aab6c4"); rect(x + 12, y + 1, 1, 3, "#c0392b");  // helmet, plume
+  rect(x + 4, y + 8, 8, 3, "#7b8da0"); rect(x + 5, y + 9, 6, 1, "#4a5560");   // breastplate
+  rect(x + 1, y + 7, 3, 5, "#2e5d9e"); rect(x + 2, y + 8, 1, 3, "#e6c34a");   // shield
   rect(x + 13, y + 3, 1, 8, "#e8eef2"); rect(x + 12, y + 10, 3, 1, "#c9a227"); // sword
 }
 
 function drawArcher(x, y) {
-  rect(x + 5, y + 1, 6, 6, "#2f7d3a"); rect(x + 6, y + 3, 4, 3, "#e0b58a"); // hood, face
-  rect(x + 6, y + 4, 1, 1, "#1a1410"); rect(x + 9, y + 4, 1, 1, "#1a1410");
-  rect(x + 4, y + 7, 8, 5, "#4e8f4a"); rect(x + 4, y + 10, 8, 1, "#5b3a24"); // tunic, belt
-  rect(x + 5, y + 12, 2, 2, "#5b3a24"); rect(x + 9, y + 12, 2, 2, "#5b3a24");
+  drawSkeleton(x, y, HERO_EYE, HERO_BONE);
+  rect(x + 4, y + 1, 8, 3, "#2f7d3a"); rect(x + 4, y + 4, 1, 3, "#2f7d3a"); rect(x + 11, y + 4, 1, 3, "#2f7d3a"); // hood
+  rect(x + 5, y + 8, 6, 2, "#4e8f4a"); rect(x + 5, y + 10, 6, 1, "#5b3a24"); // tunic scrap, belt
   rect(x + 12, y + 2, 1, 10, "#8a5a2b"); rect(x + 11, y + 3, 1, 1, "#8a5a2b"); rect(x + 11, y + 10, 1, 1, "#8a5a2b"); // bow
-  rect(x + 14, y + 3, 1, 8, "#e8e0c8");                                       // string
+  rect(x + 14, y + 3, 1, 8, "#e8e0c8");                                        // string
 }
 
 function drawMage(x, y) {
+  drawSkeleton(x, y, HERO_EYE, HERO_BONE);
+  rect(x + 4, y + 8, 7, 6, "#8e5ad0"); rect(x + 4, y + 13, 7, 1, "#c9a227");  // intact robe, trim
+  rect(x + 11, y + 9, 2, 1, HERO_BONE);                                       // bony hand on the staff
   rect(x + 6, y + 1, 4, 2, "#6b3fa0"); rect(x + 5, y + 3, 6, 1, "#6b3fa0"); rect(x + 3, y + 4, 8, 1, "#6b3fa0"); // hat
-  rect(x + 5, y + 5, 4, 3, "#e0b58a"); rect(x + 6, y + 6, 1, 1, "#1a1410");  // face
-  rect(x + 4, y + 8, 7, 6, "#8e5ad0"); rect(x + 4, y + 13, 7, 1, "#c9a227"); // robe, trim
+  rect(x + 5, y + 5, 2, 1, "#5ef2c4"); rect(x + 9, y + 5, 2, 1, "#5ef2c4");   // eyes under the brim
   rect(x + 13, y + 4, 1, 11, "#8a5a2b");                                      // staff
   rect(x + 12, y + 1, 3, 3, "#e8e0c8");                                       // staff skull
   rect(x + 12, y + 2, 1, 1, "#5ef2c4"); rect(x + 14, y + 2, 1, 1, "#5ef2c4");
+}
+
+// Enemy skeletons wear rotten, torn cloth with ragged hems; heroes never do.
+function drawRags(x, y) {
+  const cloth = "#6a5d4e", dark = "#4a4036";
+  rect(x + 4, y + 8, 8, 3, cloth);                                            // shoulder wrap
+  rect(x + 7, y + 9, 2, 1, "#e8e0c8");                                        // a rib showing through a tear
+  rect(x + 4, y + 11, 2, 2, cloth); rect(x + 7, y + 11, 1, 3, cloth); rect(x + 10, y + 11, 2, 1, cloth); // ragged hem
+  rect(x + 5, y + 13, 1, 1, dark); rect(x + 7, y + 14, 1, 1, dark);           // loose threads
+  rect(x + 2, y + 11, 1, 2, cloth);                                           // strip hanging from the arm
+  rect(x + 4, y + 3, 8, 1, dark);                                             // tattered headband
 }
 
 function drawUnit(u) {
@@ -292,11 +306,36 @@ function drawUnit(u) {
   else if (u.type === "archer") { drawArcher(x, y); }
   else if (u.type === "mage") { drawMage(x, y); }
   else if (u.type === "thrall") { drawSkeleton(x, y, "#5ef2c4", "#bfe9dd"); }
-  else { drawSkeleton(x, y, "#d03020", "#e8e0c8"); }
+  else { drawSkeleton(x, y, "#d03020", "#e8e0c8"); drawRags(x, y); }
   if (u.flash > 0) { rect(x, y, TILE, TILE, "#ffffff99"); }
   rect(x + 1, y, 14, 1, "#00000088");                                          // HP bar
   rect(x + 1, y, Math.round(14 * u.hp / DEFS[u.type].hp), 1, u.side === "player" ? "#5fd35f" : "#e0503a");
   if (u.side === "player" && u.done && phase === "player") { rect(x, y, TILE, TILE, "#00000066"); }
+}
+
+// Deterministic per-tile noise, so the ground looks varied but never flickers.
+function hash(x, y, k) {
+  let h = Math.imul(x + 1, 374761393) + Math.imul(y + 1, 668265263) + Math.imul(k + 1, 1013904223);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+// Ground is always dull earth tones (no blue, red, yellow or white, which the game uses for
+// highlights and bones), and the marks are low contrast, so no tile looks like it does something.
+const GROUND = ["#a88b5c", "#9f8355", "#a38759", "#9b7f52", "#ab9060"];
+const MARKS = ["#8a7048", "#947a50", "#b39a6a", "#867049"];
+function drawGround(tx, ty, x, y) {
+  rect(x, y, TILE, TILE, GROUND[hash(tx, ty, 0) % GROUND.length]);
+  const marks = 2 + hash(tx, ty, 1) % 4;
+  for (let i = 0; i < marks; i++) {
+    const r = hash(tx, ty, 2 + i);
+    const mx = r % 13 + 1, my = (r >>> 8) % 13 + 1, kind = (r >>> 16) % 4;
+    const color = MARKS[(r >>> 20) % MARKS.length];
+    if (kind === 0) { rect(x + mx, y + my, 2, 1, color); }                          // pebble
+    else if (kind === 1) { rect(x + mx, y + my, 1, 1, color); }                     // grit
+    else if (kind === 2) { rect(x + mx, y + my, 1, 2, color); rect(x + mx + 1, y + my + 1, 1, 1, color); } // dry grass
+    else { rect(x + mx, y + my, 3, 1, color); rect(x + mx + 2, y + my + 1, 2, 1, color); }                  // faint crack
+  }
 }
 
 function drawBoard() {
@@ -305,10 +344,9 @@ function drawBoard() {
       const x = tx * TILE, y = ty * TILE;
       if (isRock(tx, ty)) {
         rect(x, y, TILE, TILE, "#5a4a3a"); rect(x, y, TILE, 4, "#74604a"); rect(x, y + 12, TILE, 4, "#3e3226");
+        rect(x + hash(tx, ty, 9) % 12 + 1, y + 5 + hash(tx, ty, 10) % 5, 2, 1, "#66553f");   // surface chip
       } else {
-        rect(x, y, TILE, TILE, (tx + ty) % 2 ? "#a88b5c" : "#9f8355");
-        const n = (tx * 31 + ty * 17) % 7;
-        rect(x + n * 2, y + (n * 5) % 14, 2, 1, "#8a7048");
+        drawGround(tx, ty, x, y);
       }
     }
   }

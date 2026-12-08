@@ -92,6 +92,32 @@ jobs:
           npx playwright install --with-deps "$BROWSER"
           npx playwright test --project="$BROWSER"
 
+  capture:
+    name: capture (not required)
+    # Runs this branch's capture scenario in the sandboxed browser, the way pages.yml will, so a
+    # broken scenario or a browser that can't start its sandbox shows up before merge.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps chromium
+      - name: Let Chromium use its sandbox (Ubuntu 24.04 restricts user namespaces)
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Check Chromium runs with its sandbox
+        run: node tools/check_sandbox.js
+      - run: python3 tools/build.py
+      - run: node tools/capture.js --out media
+
   workflow-lint:
     name: workflow lint
     runs-on: ubuntu-latest

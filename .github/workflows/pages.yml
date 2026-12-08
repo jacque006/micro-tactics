@@ -6,10 +6,13 @@ name: pages
 #
 # From a PR it takes only game.html and tests/game/capture.json, fetched as data through the
 # API (tools/pages.py). It never runs a PR's tools, tests or install scripts. The PR's game runs
-# only inside the sandboxed frame, in a browser with no network (tools/capture.js).
+# only inside the sandboxed frame, in a sandboxed browser with no network (tools/capture.js),
+# in a job of its own that can't touch what gets deployed.
 #
 # Jobs and their permissions:
-#   assemble  contents: read, pull-requests: read   build site + media (token only for fetching)
+#   assemble  contents: read, pull-requests: read   fetch PR files, build the site's HTML; no browser
+#   capture   contents: read                        screenshots; runs PR code, output is untrusted
+#   publish   contents: read                        check the screenshots, add them, upload the site
 #   deploy    pages: write, id-token: write         publish the site artifact, nothing else
 #   comment   pull-requests: write                  post or update one preview comment per PR
 
@@ -57,24 +60,107 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --ignore-scripts
-      - run: npx playwright install --with-deps chromium
       - name: Fetch open PRs' game.html and capture.json
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: python3 tools/pages.py fetch --repo "$REPO" --work work
-      - name: Build the site and capture media (no token in this step)
+      - name: Build the site's HTML (no token, no browser)
         id: build
         run: |
           python3 tools/pages.py build --work work --site site --manifest manifest.json
           echo "manifest=$(cat manifest.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: site
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: work
+          path: work
+          retention-days: 1
+
+  capture:
+    name: capture media
+    needs: assemble
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read         # check out main's tools
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps chromium
+      - name: Let Chromium use its sandbox (Ubuntu 24.04 restricts user namespaces)
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: site
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: work
+          path: work
+      - name: Check Chromium runs with its sandbox
+        run: node tools/check_sandbox.js
+      - name: Capture screenshots and GIFs
+        run: python3 tools/pages.py capture --site site --work work --media media
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: media
+          path: media
+          retention-days: 1
+
+  publish:
+    name: publish site
+    needs: [assemble, capture]
+    # A failed capture job only costs this deploy its screenshots; the site still goes out.
+    if: ${{ !cancelled() && needs.assemble.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read         # check out main's tools
+    outputs:
+      manifest: ${{ steps.publish.outputs.manifest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: site
+      - name: Download the screenshots (missing if capture failed)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: media
+          path: media
+      - name: Check the screenshots and add them to the site
+        id: publish
+        env:
+          MANIFEST: ${{ needs.assemble.outputs.manifest }}
+        run: |
+          printf '%s' "$MANIFEST" > manifest.json
+          mkdir -p media
+          python3 tools/pages.py publish --site site --media media --manifest-in manifest.json --manifest manifest-final.json
+          echo "manifest=$(cat manifest-final.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site
 
   deploy:
     name: deploy
-    needs: assemble
+    needs: publish
     runs-on: ubuntu-latest
     permissions:
       pages: write           # publish the site artifact
@@ -90,7 +176,7 @@ jobs:
 
   comment:
     name: comment on PRs
-    needs: [assemble, deploy]
+    needs: [publish, deploy]
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write   # post or update the preview comment
@@ -103,6 +189,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          MANIFEST: ${{ needs.assemble.outputs.manifest }}
+          MANIFEST: ${{ needs.publish.outputs.manifest }}
           PAGE_URL: ${{ needs.deploy.outputs.page_url }}
         run: python3 tools/pages.py comment --repo "$REPO"

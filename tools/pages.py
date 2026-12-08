@@ -3,8 +3,15 @@
 screenshots. Run by .github/workflows/pages.yml in three steps with different permissions:
 
     python3 tools/pages.py fetch   --repo OWNER/NAME --work work      # read-only token
-    python3 tools/pages.py build   --work work --site site --manifest manifest.json   # no token
+    python3 tools/pages.py build   --work work --site site --manifest manifest.json   # HTML only
+    python3 tools/pages.py capture --work work --site site --media media   # browser, own job
+    python3 tools/pages.py publish --site site --media media --manifest-in manifest.json \\
+                                   --manifest manifest-final.json   # checks media, no browser
     python3 tools/pages.py comment --repo OWNER/NAME                  # can comment on PRs
+
+The browser runs PR code, so capture runs in a job of its own with no access to the site that
+gets deployed. publish treats its output as untrusted: only real PNG and GIF files with expected
+names and sizes are copied in.
 
 Trust model: this file, the shell and the build tool always come from main. From a PR we take
 only two files, as data: game.html and tests/game/capture.json. So a PR cannot change how its
@@ -78,38 +85,17 @@ def fetch(repo, work):
     print(f"fetched {len(prs)} pull request(s)")
 
 
-# ---------- build ----------
-def capture(page, scenario, out):
-    result = subprocess.run(
-        ["node", str(ROOT / "tools" / "capture.js"), "--page", str(page), "--scenario", str(scenario), "--out", str(out)],
-        capture_output=True, text=True, timeout=240, cwd=ROOT,
-    )
-    if result.returncode != 0:
-        return None, clip((result.stderr or result.stdout).strip())
-    if result.stderr.strip():
-        # Warnings from a capture that still succeeded (such as failed GIF frames): keep them in
-        # the workflow log for triage.
-        print(f"capture warnings for {page}:\n{result.stderr.strip()}")
-    try:
-        manifest = json.loads((out / "manifest.json").read_text())
-        shots = [s for s in manifest.get("shots", []) if isinstance(s, str) and SHOT_RE.match(s)][:3]
-        return {"shots": shots, "gif": manifest.get("gif") is True}, None
-    except (OSError, ValueError) as e:
-        return None, f"capture finished but its manifest could not be read: {e}"
-
-
+# ---------- build (no browser) ----------
 def build_site(work, site, manifest_path):
+    """Builds every page's HTML and records what to capture. Runs no PR code."""
     work, site = pathlib.Path(work), pathlib.Path(site)
     shutil.rmtree(site, ignore_errors=True)
     site.mkdir(parents=True)
-    default_scenario = ROOT / "tests" / "game" / "capture.json"
 
     # The released game. If main does not build, fail and deploy nothing.
     (site / "index.html").write_text(builder.build(ROOT / "game.html"), encoding="utf-8")
-    media, error = capture(site / "index.html", default_scenario, site / "media")
-    if error:
-        print(f"warning: capturing main failed:\n{error}")
     (site / "robots.txt").write_text("User-agent: *\nDisallow: /pr/\n")
+    targets = [{"key": "main", "page": "index.html", "scenario": None}]
 
     entries = []
     for pr in json.loads((work / "prs.json").read_text()):
@@ -119,7 +105,6 @@ def build_site(work, site, manifest_path):
         short = sha[:7]
         entry = {"number": number, "sha": sha, "status": "built", "shots": [], "gif": False}
         source = work / f"pr-{number}"
-        out = site / "pr" / str(number)
         try:
             if not pr.get("has_game"):
                 raise builder.BuildError("this PR has no game.html")
@@ -133,18 +118,108 @@ def build_site(work, site, manifest_path):
             entry.update(status="failed", error=clip(str(e)))
             entries.append(entry)
             continue
+        out = site / "pr" / str(number)
         out.mkdir(parents=True)
         (out / "index.html").write_text(page, encoding="utf-8")
         scenario = source / "capture.json"
-        media, error = capture(out / "index.html", scenario if scenario.exists() else default_scenario, out / "media")
-        if media:
-            entry.update(media)
-        else:
-            entry["capture_error"] = error
+        targets.append({"key": f"pr-{number}", "page": f"pr/{number}/index.html",
+                        "scenario": f"pr-{number}/capture.json" if scenario.exists() else None})
         entries.append(entry)
-        print(f"PR #{number}: {entry['status']}{' (capture failed)' if error else ''}")
+        print(f"PR #{number}: built")
 
+    (work / "targets.json").write_text(json.dumps(targets))
     pathlib.Path(manifest_path).write_text(json.dumps({"prs": entries}, separators=(",", ":")))
+
+
+# ---------- capture (browser; its output is untrusted) ----------
+def capture_all(site, work, media):
+    """Captures every built page into media/<key>/. Runs PR code inside a sandboxed browser, so
+    this step has no access to anything that gets deployed; publish checks what it wrote."""
+    # Absolute paths: capture.js runs from the repo root, wherever this was called from.
+    site, work, media = (pathlib.Path(x).resolve() for x in (site, work, media))
+    shutil.rmtree(media, ignore_errors=True)
+    media.mkdir(parents=True)
+    default_scenario = ROOT / "tests" / "game" / "capture.json"
+    for t in json.loads((work / "targets.json").read_text()):
+        out = media / t["key"]
+        scenario = work / t["scenario"] if t["scenario"] else default_scenario
+        result = subprocess.run(
+            ["node", str(ROOT / "tools" / "capture.js"), "--page", str(site / t["page"]),
+             "--scenario", str(scenario), "--out", str(out)],
+            capture_output=True, text=True, timeout=240, cwd=ROOT,
+        )
+        out.mkdir(parents=True, exist_ok=True)
+        if result.returncode != 0:
+            (out / "error.txt").write_text((result.stderr or result.stdout).strip()[-4000:])
+            print(f"{t['key']}: capture failed")
+        elif result.stderr.strip():
+            # Warnings from a capture that still succeeded: keep them in the log for triage.
+            print(f"capture warnings for {t['key']}:\n{result.stderr.strip()}")
+
+
+# ---------- publish (no browser; checks the capture output) ----------
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+MAX_SIDE = 4096
+MAX_PNG_BYTES = 4 * 1024 * 1024
+MAX_GIF_BYTES = 16 * 1024 * 1024
+
+
+def valid_image(path, kind):
+    """True only for a real PNG or GIF of sane size; anything else is dropped."""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return False
+    if kind == "png":
+        if len(data) > MAX_PNG_BYTES or not data.startswith(PNG_MAGIC) or data[12:16] != b"IHDR":
+            return False
+        width, height = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    else:
+        if len(data) > MAX_GIF_BYTES or data[:6] not in (b"GIF87a", b"GIF89a"):
+            return False
+        width, height = int.from_bytes(data[6:8], "little"), int.from_bytes(data[8:10], "little")
+    return 0 < width <= MAX_SIDE and 0 < height <= MAX_SIDE
+
+
+def publish(site, media, manifest_in, manifest_out):
+    site, media = pathlib.Path(site), pathlib.Path(media)
+    entries = json.loads(pathlib.Path(manifest_in).read_text())["prs"]
+    targets = [("main", site / "media", None)]
+    targets += [(f"pr-{e['number']}", site / "pr" / str(e["number"]) / "media", e)
+                for e in entries if e["status"] == "built"]
+    for key, dest, entry in targets:
+        src = media / key
+        shots, gif, error = [], False, None
+        if (src / "error.txt").is_file():
+            error = clip((src / "error.txt").read_text(errors="replace")[-1500:])
+        try:
+            listed = json.loads((src / "manifest.json").read_text()) if (src / "manifest.json").stat().st_size < 10000 else {}
+        except (OSError, ValueError) as e:
+            listed = {}
+            error = error or f"capture wrote no readable manifest: {e}"
+        names = [n for n in listed.get("shots", []) if isinstance(n, str) and SHOT_RE.match(n)][:3]
+        for name in names:
+            if valid_image(src / f"{name}.png", "png"):
+                dest.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src / f"{name}.png", dest / f"{name}.png")
+                shots.append(name)
+            else:
+                print(f"{key}: dropped {name}.png (not a valid PNG of sane size)")
+        if listed.get("gif") is True:
+            if valid_image(src / "capture.gif", "gif"):
+                dest.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src / "capture.gif", dest / "capture.gif")
+                gif = True
+            else:
+                print(f"{key}: dropped capture.gif (not a valid GIF of sane size)")
+        if entry is None:
+            if error:
+                print(f"warning: capturing main failed:\n{error}")
+            continue
+        entry.update(shots=shots, gif=gif)
+        if error:
+            entry["capture_error"] = error
+    pathlib.Path(manifest_out).write_text(json.dumps({"prs": entries}, separators=(",", ":")))
 
 
 # ---------- comment ----------
@@ -213,6 +288,15 @@ def main():
     b.add_argument("--work", default="work")
     b.add_argument("--site", default="site")
     b.add_argument("--manifest", default="manifest.json")
+    cp = sub.add_parser("capture")
+    cp.add_argument("--work", default="work")
+    cp.add_argument("--site", default="site")
+    cp.add_argument("--media", default="media")
+    pb = sub.add_parser("publish")
+    pb.add_argument("--site", default="site")
+    pb.add_argument("--media", default="media")
+    pb.add_argument("--manifest-in", default="manifest.json")
+    pb.add_argument("--manifest", default="manifest-final.json")
     c = sub.add_parser("comment")
     c.add_argument("--repo", required=True)
     args = ap.parse_args()
@@ -222,6 +306,10 @@ def main():
         fetch(args.repo, args.work)
     elif args.cmd == "build":
         build_site(args.work, args.site, args.manifest)
+    elif args.cmd == "capture":
+        capture_all(args.site, args.work, args.media)
+    elif args.cmd == "publish":
+        publish(args.site, args.media, args.manifest_in, args.manifest)
     else:
         comment(args.repo, os.environ["MANIFEST"], os.environ["PAGE_URL"])
 

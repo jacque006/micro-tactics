@@ -77,6 +77,17 @@
     var m = ev.data;
     if (!m || typeof m !== "object") { return; }
     var validKey = typeof m.key === "string" && KEY_RE.test(m.key);
+    if (m.mt === "unsafe") {
+      // The frame couldn't remove an API it must (see preamble.js) and stopped before the game.
+      warn("not started, the sandbox couldn't be fully set up: " + String(m.reasons).slice(0, 300));
+      var notice = document.createElement("p");
+      notice.id = "notice";
+      notice.textContent = "This browser couldn't set up the game's sandbox completely, so the game wasn't started.";
+      // Keep the stopped frame, hidden: its document never ran the game and can't now.
+      frame.style.display = "none";
+      frame.parentNode.insertBefore(notice, frame);
+      return;
+    }
     if (m.mt === "ready") {
       var snapshot = readAll();
       var plain = {};

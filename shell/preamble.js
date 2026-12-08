@@ -2,45 +2,74 @@
 // sandbox, not the game, so only the owner changes it.
 "use strict";
 
-// 1. Remove the network APIs that CSP cannot block. WebRTC ignores connect-src, and no
-//    browser enforces CSP's webrtc directive yet. Game code cannot get fresh copies from a new
-//    iframe: this frame has an opaque origin, so any child frame is cross-origin to it.
+// 1 and 2 remove APIs that CSP and the sandbox can't fully block. Each removal runs on its own,
+// so one failure can't skip the others, and then every result is checked. If anything is still
+// there, this fails closed: it stops the document, so the game's script (after this one) is
+// never parsed or run, and tells the shell, which shows a notice instead of the game.
 (function () {
-  var names = Object.getOwnPropertyNames(window);
-  for (var i = 0; i < names.length; i++) {
-    var name = names[i];
-    if (!/^(webkit|moz)?RTC/.test(name) && name !== "WebTransport") { continue; }
+  var failures = [];
+  function attempt(label, fn) {
     try {
-      delete window[name];
+      fn();
     } catch (e) {
-      // Not deletable in this browser: overwrite it instead.
-    }
-    if (typeof window[name] !== "undefined") {
-      Object.defineProperty(window, name, { value: undefined, writable: false, configurable: false });
+      failures.push(label + " (" + e.name + ")");
     }
   }
-})();
+  function remove(target, name) {
+    attempt(name, function () {
+      try {
+        delete target[name];
+      } catch (e) {
+        // Not deletable in this browser: overwrite it below instead.
+      }
+      if (typeof target[name] !== "undefined") {
+        Object.defineProperty(target, name, { value: undefined, writable: false, configurable: false });
+      }
+    });
+  }
+  function windowNames(pattern) {
+    return Object.getOwnPropertyNames(window).filter(function (n) { return pattern.test(n); });
+  }
+  var NETWORK = /^((webkit|moz)?RTC|WebTransport$)/;
+  var CLIPBOARD = /^Clipboard/;
 
-// 2. Remove the clipboard. A tap is a user gesture, and some browsers (WebKit for the async API,
-//    Chrome for execCommand) let a sandboxed frame write the clipboard on one. A game could then
-//    plant a command for the player to paste. Copy and cut handlers are cut off for the same reason.
-(function () {
-  var names = Object.getOwnPropertyNames(window);
-  for (var i = 0; i < names.length; i++) {
-    if (/^Clipboard/.test(names[i])) {
-      try { delete window[names[i]]; } catch (e) {}
-    }
-  }
-  try { delete Navigator.prototype.clipboard; } catch (e) {}
-  if (typeof navigator.clipboard !== "undefined") {
-    Object.defineProperty(navigator, "clipboard", { value: undefined, writable: false, configurable: false });
-  }
-  Object.defineProperty(Document.prototype, "execCommand", {
-    value: function () { return false; }, writable: false, configurable: false
+  // 1. Network APIs that CSP cannot block. WebRTC ignores connect-src, and no browser enforces
+  //    CSP's webrtc directive yet. Game code cannot get fresh copies from a new iframe: this
+  //    frame has an opaque origin, so any child frame is cross-origin to it.
+  windowNames(NETWORK).forEach(function (n) { remove(window, n); });
+
+  // 2. The clipboard. A tap is a user gesture, and some browsers (WebKit for the async API,
+  //    Chrome for execCommand) let a sandboxed frame write the clipboard on one. A game could
+  //    then plant a command for the player to paste. Copy and cut handlers are cut off too.
+  windowNames(CLIPBOARD).forEach(function (n) { remove(window, n); });
+  attempt("Navigator.prototype.clipboard", function () { delete Navigator.prototype.clipboard; });
+  remove(navigator, "clipboard");
+  function refuse() { return false; }
+  attempt("execCommand", function () {
+    Object.defineProperty(Document.prototype, "execCommand", { value: refuse, writable: false, configurable: false });
   });
-  function block(ev) { ev.preventDefault(); ev.stopImmediatePropagation(); }
-  window.addEventListener("copy", block, true);
-  window.addEventListener("cut", block, true);
+  attempt("copy and cut handlers", function () {
+    function block(ev) { ev.preventDefault(); ev.stopImmediatePropagation(); }
+    window.addEventListener("copy", block, true);
+    window.addEventListener("cut", block, true);
+  });
+
+  // Check every result, whatever the steps above reported.
+  windowNames(NETWORK).concat(windowNames(CLIPBOARD)).forEach(function (n) {
+    if (typeof window[n] !== "undefined") { failures.push(n + " still present"); }
+  });
+  if (typeof navigator.clipboard !== "undefined") { failures.push("navigator.clipboard still present"); }
+  if (Document.prototype.execCommand !== refuse) { failures.push("execCommand still active"); }
+
+  if (failures.length > 0) {
+    try {
+      window.parent.postMessage({ mt: "unsafe", reasons: failures.slice(0, 5) }, "*");
+    } catch (e) {
+      // Telling the shell is only for the notice; stopping below is what keeps the game out.
+    }
+    window.stop();
+    throw new Error("sandbox hardening failed, so the game was not started: " + failures.join("; "));
+  }
 })();
 
 // 3. Save: the game's only persistent storage, backed by the page around this frame.

@@ -14,8 +14,11 @@ name: pages
 #   comment   pull-requests: write                  post or update one preview comment per PR
 
 on:
+  # PR previews start when the quick "agent scope" check finishes (pull requests only), instead
+  # of waiting for all of CI: nothing here uses CI's results. Deploys of main start when CI
+  # finishes on main. Other branch pushes no longer rebuild the site.
   workflow_run:   # zizmor: ignore[dangerous-triggers] uses no artifacts or code from the triggering run
-    workflows: [ci]
+    workflows: [ci, agent scope]
     types: [completed]
   schedule:
     - cron: "41 5 * * *"   # also drops previews of closed PRs
@@ -30,8 +33,15 @@ concurrency:
 jobs:
   assemble:
     name: assemble site
-    # workflow_run also fires for forks' CI runs; those never get previews, so skip the rebuild.
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository
+    # Run for: the schedule and manual runs; "agent scope" on a PR from this repository (forks
+    # never get previews); and CI on a push to main. Skip everything else.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.name == 'agent scope' &&
+       github.event.workflow_run.head_repository.full_name == github.repository) ||
+      (github.event.workflow_run.name == 'ci' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     permissions:
       contents: read         # check out main; read PR files through the API

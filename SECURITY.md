@@ -41,7 +41,7 @@ All of this lives inside the one file, so it holds the same way hosted on Pages,
 |---|---|---|---|---|
 | `ci.yml` | every PR and branch push | the PR's | read-only | none |
 | `agent-scope.yml` | every PR | the PR's | read-only | none |
-| `pages.yml` | after CI, daily, by hand | main's only | read (assemble), Pages (deploy), PR comments (comment) | none |
+| `pages.yml` | after `agent scope` on a PR, after CI on `main`, daily, by hand | main's only | read (assemble), Pages (deploy), PR comments (comment) | none |
 | `claude.yml` | the owner's `@claude` on an issue or PR the owner (or Claude) opened | main's | contents, PRs and issues write; no workflows permission | Claude token, in the `claude` environment |
 
 - **Agent triggers.** `claude.yml` starts only on issue and PR comments (`issue_comment`) and new issues. It deliberately doesn't listen for review events (`pull_request_review`, `pull_request_review_comment`). Those run the PR's own copy of the workflow, on the PR's merge ref, and the `claude` environment exists to keep the token away from exactly that. A top-level comment always runs `main`'s copy. The action still reads review comments and summaries into Claude's context, filtered to the owner's and to ones posted before the trigger.

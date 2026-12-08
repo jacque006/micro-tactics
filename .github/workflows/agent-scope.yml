@@ -30,11 +30,13 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          # An agent PR is one on a claude/ branch, or with a commit by claude[bot]. It may change
-          # only game.html, tests/game/ and README.md. Everything else is the owner's, so changes
-          # there come from the owner, in a separate PR. CODEOWNERS covers every other PR.
+          # An agent PR is one on a claude/ branch, or with a commit that claude[bot] authored,
+          # committed or co-authored (a Co-authored-by trailer). Only those fields count, not the
+          # message text, so a commit that merely mentions claude[bot] isn't flagged. An agent PR
+          # may change only game.html, tests/game/ and README.md. Everything else is the owner's,
+          # so changes there come from the owner, in a separate PR.
           set -euo pipefail
-          if [[ "$HEAD_REF" != claude/* ]] && ! git log --format='%an %ae %cn %ce %b' "$BASE_SHA..$HEAD_SHA" | grep -q 'claude\[bot\]'; then
+          if [[ "$HEAD_REF" != claude/* ]] && ! git log --format='%an %ae %cn %ce %(trailers:key=Co-authored-by,valueonly,separator=%x20)' "$BASE_SHA..$HEAD_SHA" | grep -q 'claude\[bot\]'; then
             echo "Not an agent PR."
             exit 0
           fi

@@ -148,7 +148,9 @@ def read_text(path):
 
 
 def build(game_path, namespace="micro-tactics", title="Micro Tactics", banner=None,
-          download_name=None, skip_js_lint=False):
+          download_name=None, skip_js_lint=False, test_prelude=None):
+    """test_prelude: tests only (tests/prepare.py), with no command-line flag. A script that runs
+    in the frame before the preamble, to simulate a browser where hardening fails."""
     if not NAMESPACE_RE.match(namespace):
         raise BuildError(f"namespace {namespace!r} must match {NAMESPACE_RE.pattern}")
     if download_name is not None and not DOWNLOAD_RE.match(download_name):
@@ -170,11 +172,11 @@ def build(game_path, namespace="micro-tactics", title="Micro Tactics", banner=No
     head = re.search(r"<head>", game, re.IGNORECASE)
     if not head:
         raise BuildError("game.html: <head> must have no attributes")
-    frame_doc = game[: head.end()] + "\n<script>" + preamble + "</script>" + game[head.end():]
+    first = "<script>" + test_prelude + "</script>" if test_prelude else ""
+    frame_doc = game[: head.end()] + "\n" + first + "<script>" + preamble + "</script>" + game[head.end():]
 
-    csp = "; ".join(POLICY).format(
-        scripts=" ".join(sha256_source(s) for s in (shell_js, preamble, game_script))
-    )
+    scripts = [shell_js, preamble, game_script] + ([test_prelude] if test_prelude else [])
+    csp = "; ".join(POLICY).format(scripts=" ".join(sha256_source(s) for s in scripts))
 
     bar = ""
     if banner:

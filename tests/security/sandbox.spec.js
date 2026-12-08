@@ -126,3 +126,16 @@ test("inside another site's sandbox, saves fall back to memory", async ({ page }
   const result = await frame.evaluate(() => window.__canary.save("best", "7"));
   expect(result).toMatchObject({ value: "7", persistent: false });
 });
+
+// If the preamble can't remove an API, the game must not start at all, rather than run with
+// some protections missing. Each fixture (tests/prepare.py) runs a script before the preamble
+// that makes one API impossible to remove, the way a browser might.
+for (const [fixture, what] of [["locked-rtc", "WebRTC"], ["locked-clipboard", "the clipboard"]]) {
+  test(`the game doesn't start when ${what} can't be removed`, async ({ page }) => {
+    await page.goto(`/${fixture}/index.html`);
+    await expect(page.locator("#notice")).toContainText("wasn't started");
+    const frame = await gameFrame(page);
+    expect(await frame.evaluate(() => typeof window.__debug), "the game's script never ran").toBe("undefined");
+    expect(await frame.evaluate(() => typeof window.Save), "Save was never set up").toBe("undefined");
+  });
+}

@@ -55,7 +55,7 @@ npm test                        # game and security suites, in Chromium
 
 ## Working with Claude
 
-- **On an issue you opened:** mention `@claude` in the body or a comment.
+- **On an issue you opened:** mention `@claude` in the body or a comment. Claude pushes a `claude/` branch and opens the PR itself; you review and approve it before it can merge.
 - **On a PR:** review as usual, inline comments included, then leave one ordinary PR comment that mentions `@claude`, such as "@claude please address my review". Inline review comments and review summaries don't start a run by themselves ([SECURITY.md](SECURITY.md) explains why). Once a run starts, Claude reads them along with the rest of the PR.
 - Claude reads only your comments, and acts only on issues and PRs that you (or Claude) opened. It can change `game.html`, `tests/game/` and this README. For anything else it describes the change for you to make.
 

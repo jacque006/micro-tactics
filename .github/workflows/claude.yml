@@ -50,7 +50,11 @@ jobs:
           # No web access, no reading other people's comments through gh, no npx package fetches.
           # Running the tests runs Node code Claude wrote; that is expected. The token's reach,
           # and CI's agent-scope check, are what limit it.
+          # Claude opens its own PRs (the action's default is a "Create a PR" link for a person
+          # to click). Its PRs are then authored by claude[bot], so the owner's approval, which
+          # the main ruleset requires, is a real review.
           claude_args: >-
+            --append-system-prompt "When your changes are committed and pushed, open the pull request yourself with gh pr create against main (add --draft when CLAUDE.md says to), then put the PR link in your comment. Do not post a Create a PR link instead."
             --disallowedTools "WebFetch,WebSearch"
             --allowedTools
             "Bash(python3 tools/build.py:*),Bash(node tools/capture.js:*),Bash(npm ci --ignore-scripts),Bash(npm test:*),Bash(npx playwright test:*),Bash(npx playwright install chromium),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git fetch:*),Bash(git branch:*),Bash(git rm:*),Bash(git mv:*),Bash(git restore:*),Bash(git stash:*),Bash(gh pr create:*),Bash(gh pr diff:*),Bash(gh pr checks:*),Bash(gh run list:*),Bash(gh run view:*)"

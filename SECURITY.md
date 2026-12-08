@@ -67,11 +67,9 @@ These live in GitHub's settings, not in the repo, so no PR can set them. The ord
 
 ### Before merging the PR that adds this setup
 
-1. **Ruleset for `main`** (Settings → Rules → Rulesets):
-   - Require a pull request, allow merge commits only (this keeps tests-first commit order visible), and require conversations to be resolved.
-   - Require the status checks `build`, `test (chromium)`, `agent scope` and `workflow lint`, each with **GitHub Actions** as the source, so nothing else can report a passing check under those names.
-   - Block force pushes and deletion.
-   - While you're the only maintainer, leave required approvals at 0 and add **no** bypass actors. You can still merge your own PRs, and nobody, you included, can merge past a failing check. A bypass would skip the status checks too, not just the review. When a second maintainer joins, require one approval and code-owner review.
+1. **Rulesets for `main`** (Settings → Rules → Rulesets). Two rulesets, so that skipping review never means skipping checks:
+   - **`main: checks`**, with **no** bypass actors: require the status checks `build`, `test (chromium)`, `agent scope` and `workflow lint`, each with **GitHub Actions** as the source (so nothing else can report a passing check under those names); block force pushes and deletion. Nobody, you included, can merge past a failing check.
+   - **`main: review`**, with **Repository admin** as a bypass actor *for pull requests only*: require a pull request with 1 approval and code-owner review, dismiss stale approvals, require conversations to be resolved, and allow merge commits only (this keeps tests-first commit order visible). Claude opens its own PRs as `claude[bot]`, so nothing it writes merges without your approval. Your own PRs need the bypass, since GitHub won't let an author approve their own PR; the bypass skips only this ruleset's rules.
 2. **Pages:** Settings → Pages → Source: **GitHub Actions**.
 3. **`github-pages` environment:** Settings → Environments → `github-pages` → Deployment branches: **main only**. Remove `gh-pages` if it's listed (branch deployments used it); otherwise deployments from `main` are refused.
 4. **Actions:** Settings → Actions → General:

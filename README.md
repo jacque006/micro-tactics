@@ -61,7 +61,7 @@ npm test                        # game and security suites, in Chromium
 
 ## Previews, downloads and screenshots
 
-- Every open PR gets a playable preview at `https://jacque006.github.io/micro-tactics/pr/<number>/`. A comment on the PR links it and shows up to 3 screenshots and a GIF, and it updates on every push.
+- Every open PR gets a playable preview at `https://jacque006.github.io/micro-tactics/pr/<number>/`. A comment on the PR links it and shows up to 3 screenshots and a GIF, and it updates on every push. It appears about two minutes after the PR opens or changes.
 - `tests/game/capture.json` decides what those screenshots show. Edit it to show your PR's feature (format: [tools/CAPTURE.md](tools/CAPTURE.md)).
 - Every CI run, on every branch, has a single-file download of that build in its summary.
 

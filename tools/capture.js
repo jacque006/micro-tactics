@@ -10,6 +10,8 @@
 //
 // Writes <shot>.png files, capture.gif, and manifest.json ({ shots, gif, frames }).
 
+"use strict";
+
 const fs = require("fs");
 const path = require("path");
 const http = require("http");
@@ -184,6 +186,9 @@ async function capture({ page: pageFile, scenario, outDir }) {
     // Nothing but the local server is reachable: everything else goes to a closed port.
     proxy: { server: "http://127.0.0.1:9", bypass: "127.0.0.1" }
   });
+  // Declared outside the try so the finally below sets this same flag: once capture is done,
+  // a frame grab cut off by the browser closing is expected and not worth a warning.
+  let closing = false;
   try {
     const page = await browser.newPage({ viewport: { width: 960, height: 720 } });
     const pageErrors = [];
@@ -199,7 +204,6 @@ async function capture({ page: pageFile, scenario, outDir }) {
     const shots = [];
     const frames = [];
     let timer = null;
-    let closing = false;              // set once capture is done; grabs failing after that are expected
     const grabErrors = new Map();     // error message -> how many grabs failed with it
     const grab = async () => {
       // base64 is far faster to pass out of the page than an array of numbers.

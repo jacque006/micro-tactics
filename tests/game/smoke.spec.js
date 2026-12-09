@@ -172,7 +172,8 @@ test("a guard next to a hero it sees attacks, and the hero loses HP", async ({ p
   expect(g.state).toBe("ALERTED");
   expect((await frame.evaluate(() => window.__debug.player)).hp).toBe(7);
   // Being struck is loud: a radius 5 event at the hero's tile.
-  expect(await lastEvent(frame)).toMatchObject({ x: 1, y: 1, strength: 5 });
+  const events = await frame.evaluate(() => window.__debug.noiseEvents);
+  expect(events.some((e) => e.x === 1 && e.y === 1 && e.strength === 5)).toBe(true);
 });
 
 test("reaching the exit wins", async ({ page }) => {

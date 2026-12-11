@@ -93,9 +93,10 @@ jobs:
           npx playwright test --project="$BROWSER"
 
   capture:
-    name: capture (not required)
+    name: capture
     # Runs this branch's capture scenario in the sandboxed browser, the way pages.yml will, so a
-    # broken scenario or a browser that can't start its sandbox shows up before merge.
+    # broken scenario or a browser that can't start its sandbox shows up before merge. Required
+    # by the main ruleset: a PR's tests/game/capture.json must run to the end.
     runs-on: ubuntu-latest
     permissions:
       contents: read

@@ -136,6 +136,9 @@ let gamesStarted = 0;
 let msg = "";
 let endMsg = "";
 let turnSide = "player";    // player | guards: who is acting right now
+let hitStart = -1;          // performance.now() when the hero was last struck, or -1
+let hitCount = 0;           // times the hero was struck this game
+const HIT_MS = 700;
 
 // ---------- Helpers ----------
 // The player may act only on its own side of the turn (not while the guards are moving).
@@ -292,7 +295,11 @@ function targetTiles(name) {
   if (card.kind === "pebble") {
     for (let y = 0; y < ROWS; y++) {
       for (let x = 0; x < COLS; x++) {
-        if (tileAt(x, y) !== WALL && dist2(hero.x, hero.y, x, y) <= card.range * card.range) { out.push({ x: x, y: y }); }
+        const t = { x: x, y: y };
+        // A wall between the hero and the tile stops the throw, whichever way the line is drawn.
+        if (tileAt(x, y) !== WALL && dist2(hero.x, hero.y, x, y) <= card.range * card.range && lineClear(hero, t) && lineClear(t, hero)) {
+          out.push(t);
+        }
       }
     }
   } else if (card.kind === "melee") {
@@ -440,6 +447,7 @@ function actAlerted(g) {
   const adjacent = () => Math.abs(g.x - hero.x) + Math.abs(g.y - hero.y) === 1;
   if (adjacent()) {
     hero.hp -= GUARD_DAMAGE;
+    startHitEffect();
     emit(hero.x, hero.y, STRUCK_NOISE, "hero");
     msg = "A guard hits you for " + GUARD_DAMAGE + ".";
     return;
@@ -541,6 +549,8 @@ function startMap(i) {
   turn = 1;
   plays = 0;
   pityDraws = 0;
+  hitStart = -1;
+  hitCount = 0;
   events = [];
   listenTurn = -1;
   selectedCard = -1;
@@ -634,10 +644,45 @@ function drawUnits() {
     rect(px + 2, py + 14, Math.max(1, Math.round(12 * g.hp / MAX_HP)), 2, "#5ce05c");
     if (g.state !== "PATROL") { drawText(g.state === "ALERTED" ? "!" : "?", px + 8, py + 2, 9, "#fff", "center"); }
   }
-  const hx = hero.x * TILE, hy = hero.y * TILE;
-  rect(hx + 3, hy + 3, 10, 10, "#4aa3ff");
+  const struck = hitProgress() < 1;
+  const shake = struck ? Math.round(Math.sin(hitProgress() * 40) * 2) : 0;
+  const hx = hero.x * TILE + shake, hy = hero.y * TILE;
+  rect(hx + 3, hy + 3, 10, 10, struck ? "#ff5a4a" : "#4aa3ff");
   rect(hx + 5, hy + 5, 2, 2, "#0a1a2a");
   rect(hx + 9, hy + 5, 2, 2, "#0a1a2a");
+}
+
+// Struck: a red flash over the board, a red hero that shakes, and a floating damage number.
+function startHitEffect() {
+  hitStart = performance.now();
+  hitCount++;
+  requestAnimationFrame(hitFrame);
+}
+
+function hitFrame() {
+  draw();
+  if (hitStart >= 0 && performance.now() - hitStart < HIT_MS) { requestAnimationFrame(hitFrame); }
+}
+
+function hitProgress() {
+  if (hitStart < 0) { return 1; }
+  return Math.min(1, (performance.now() - hitStart) / HIT_MS);
+}
+
+function drawHitOverlay() {
+  const p = hitProgress();
+  if (p >= 1) { return; }
+  const fade = 1 - p;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, VIEW_W, PANEL_Y);
+  ctx.clip();
+  rect(0, 0, VIEW_W, PANEL_Y, "rgba(220,30,30," + (0.35 * fade) + ")");
+  ctx.strokeStyle = "rgba(255,40,40," + fade + ")";
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, 3, VIEW_W - 6, PANEL_Y - 6);
+  drawText("-" + GUARD_DAMAGE, hero.x * TILE + 8, hero.y * TILE - 2 - 14 * p, 12, "rgba(255,90,80," + fade + ")", "center");
+  ctx.restore();
 }
 
 function drawPanel() {
@@ -693,6 +738,7 @@ function draw() {
   drawNoiseZones();
   drawHighlights();
   drawUnits();
+  drawHitOverlay();
   drawPanel();
   if (phase !== "playing") { drawEnd(); }
 }
@@ -745,6 +791,7 @@ var __debug = {
   get turn() { return turn; },
   get wave() { return turn; },
   get pityDraws() { return pityDraws; },
+  get hitCount() { return hitCount; },
   get player() {
     return { x: hero.x, y: hero.y, hp: hero.hp, handSize: hand.length, hand: hand.slice(), selected: selectedCard >= 0 ? hand[selectedCard] : null };
   },

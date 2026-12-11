@@ -186,6 +186,25 @@ test("reaching the exit wins", async ({ page }) => {
   expect(await frame.evaluate(() => window.__debug.phase)).toBe("won");
 });
 
+test("Pebble Toss cannot be thrown through a wall, and a refused throw costs nothing", async ({ page }) => {
+  // The hero at (4,2) is 2 tiles from (6,2), but the wall column x=5 is between them.
+  const frame = await setup(page, { x: 12, y: 2 }, ["Pebble Toss", "Walk"]);
+  await frame.evaluate(() => window.__debug.dev.placePlayer(4, 2));
+  expect(await frame.evaluate(() => window.__debug.dev.play(0, 6, 2))).toBe(false);
+  expect(await frame.evaluate(() => window.__debug.noiseEvents)).toEqual([]);
+  expect(await frame.evaluate(() => window.__debug.player.handSize)).toBe(2);
+  // The same card still works on a tile in the open, so the refusal did not use a play.
+  expect(await frame.evaluate(() => window.__debug.dev.play(0, 3, 2))).toBe(true);
+});
+
+test("a guard's hit on the hero starts the hit effect", async ({ page }) => {
+  const frame = await setup(page, { x: 2, y: 1 }, ["Walk"]);
+  expect(await frame.evaluate(() => window.__debug.hitCount)).toBe(0);
+  await frame.evaluate(() => window.__debug.dev.endTurn()); // the guard sees the hero and turns ALERTED
+  await frame.evaluate(() => window.__debug.dev.endTurn()); // next turn it strikes
+  expect(await frame.evaluate(() => window.__debug.hitCount)).toBeGreaterThan(0);
+});
+
 test("the PR capture scenario is valid", () => {
   const scenario = JSON.parse(fs.readFileSync(path.join(__dirname, "capture.json"), "utf8"));
   expect(validateScenario(scenario)).toEqual([]);

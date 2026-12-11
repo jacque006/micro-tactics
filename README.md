@@ -1,46 +1,62 @@
-# Micro Tactics
+# Susurrate: Prototype 1, "The Audition"
 
-A turn-based tactics game in a single HTML file. Lead three heroes against skeletons that refuse to stay dead.
+A turn-based stealth-tactics prototype in a single HTML file. One question: **is making noise to deceive a guard as strong a plan as attacking it?** (The earlier game, Micro Tactics, is on tag `v0.0.1`.)
 
 **Play it** at https://jacque006.github.io/micro-tactics/, or download the HTML file from any CI run and open it offline.
+
+You are a hero with a fixed 12-card deck on a 20x14 map with two guards. Reach the exit, or eliminate both guards. You lose at 0 HP.
 
 ## Controls (mouse / touch)
 
 | Input | Action |
 | --- | --- |
-| Tap / click a hero | Select it (blue tiles = where it can move) |
-| Tap a blue tile | Move there (once per turn) |
-| Tap a red / gold / teal tile | Attack, smash, or raise (ends that hero's turn) |
-| Tap the selected hero again | Wait (end that hero's turn) |
-| END TURN button | Hand the turn to the skeletons |
+| Tap a map on the title screen | Start it |
+| Tap a card | Select it (blue tiles = where it can go, red = what it can hit). Tap it again to deselect |
+| Tap a highlighted tile | Play the selected card there |
+| Tap Listen | Plays at once |
+| END TURN button | End your turn; the guards move |
+| Tap on the win / lose screen | Back to the title, to pick a map |
 
-## Heroes
+## Cards
 
-| Hero | HP | Move | Action |
+12 cards, no deckbuilding. Hand of 5 to start, draw 2 at the start of each later turn, play up to 2 cards a turn, discard down to 7 at the end of the turn. An empty deck reshuffles the discards. **Pity rule:** if your hand has no movement card at the end of your turn, you draw until it does. The first game after a page load always opens with Walk, Sneak, Pebble Toss, Knife and Listen; every other draw is random.
+
+| Card | Count | Effect | Noise radius |
 | --- | --- | --- | --- |
-| Knight | 6 | 3 | 2 damage to an adjacent foe, or smash an adjacent bone pile |
-| Archer | 4 | 3 | 1 damage at range 2-4 |
-| Bonewright | 3 | 3 | 1 damage at range 1-3, or **raise** a bone pile within range 3 |
+| Walk | 3 | Move up to 2 tiles | 2 |
+| Sneak | 2 | Move 1 tile | 1 |
+| Sprint | 1 | Move up to 3 tiles | 4 |
+| Pebble Toss | 1 | Pick any floor tile within 4; the noise is made **there** | 3 (at the target) |
+| Knife | 2 | 3 damage to an adjacent guard | 2 |
+| Strike | 2 | 4 damage to an adjacent guard | 5 |
+| Listen | 1 | Show the last 3 turns of noise as fuzzy zones, even far away | none |
 
-## The bone mechanic: Rattle & Reassemble
+## Noise
 
-A defeated skeleton collapses into a **bone pile** with a countdown. When it reaches 0 at the end of an enemy turn, the pile rebuilds into a 1 HP skeleton, unless something stands on it (it waits). Per pile you choose:
+Every action makes a noise event `{ x, y, strength, turn }`. A guard hears an event if it is within `strength` tiles (straight-line distance, through walls) and goes to the **event tile**, which may be a lie. Moving onto gravel adds 2 to the noise radius of a move. A blow that lands on the hero (3 damage from a guard) is also a radius 5 event. Guards make footstep noise (radius 2, +2 on gravel) that other guards ignore; you only see it when you are within its radius or have played Listen.
 
-- **Smash** it with the Knight (gone for good),
-- **Raise** it with the Bonewright (it becomes your own Bone Thrall, 2 HP, acts next turn), or
-- **Block** it by standing on it.
+## Seeing
 
-You win when no skeletons and no bone piles remain; you lose if all three heroes fall.
+Vision is 6 tiles, blocked by walls. Tiles are unknown (black), visited (dimmed) or visible. **A guard is drawn only on a visible tile.** Noise you cannot see the cause of shows as a blurred ring around the event tile that fades over 2 turns: "somewhere over there", never "there".
+
+## Guards
+
+Two per map, each walking its own waypoints. Guards see 5 tiles (a tile less than you do), 2 tiles of movement a turn, 10 HP, 3 damage per hit.
+
+- **PATROL**: walk the waypoints.
+- **SUSPICIOUS**: heard an event: walk to that tile, look at 2 tiles next to it, then go back to PATROL.
+- **ALERTED**: has line of sight to you: chase your last seen tile, hit you when it starts its turn next to you. When it loses sight of you it turns SUSPICIOUS at that tile.
+
+## Maps
+
+Gravel Yard, Warehouse and Cloister, each a string constant in `game.html` (`#` wall, `.` grass, `,` gravel, `E` exit, `@` start). Both win conditions work on each.
 
 ## Architecture
 
 - **`game.html` is the whole game:** one inline script drawing on one canvas.
 - **`tools/build.py` turns it into `dist/index.html`:** a small shell page (`shell/`) that runs the game inside a sandboxed iframe under a strict CSP. The result is one self-contained file that works hosted anywhere or opened from disk. [SECURITY.md](SECURITY.md) explains what the sandbox allows.
-- **Board:** 16×12 tiles of 16px (256×192) drawn above a 48px info panel on a 256×240 canvas; the whole board is always visible. The canvas scales to the frame with `touch-action: none` and pointer events, so mouse and touch share one code path.
-- **Rules:** BFS for movement range, Manhattan range for attacks, `phase` state machine (`title → player ⇄ enemy → over/win`).
-- **Enemy AI:** each skeleton walks to the reachable tile closest to a hero (preferring weak ones) and hits the weakest adjacent hero.
-- **Saves:** the game has no direct storage. `Save.get/set/remove` (after `await Save.ready`) go through the shell to localStorage, under this game's own namespace. The game doesn't save anything yet.
-- **Debug handle:** `window.__debug` (inside the game frame) exposes `player` (heroes, selection, legacy cursor), `enemies`, and `wave` (the turn number) for the tests and the capture tool.
+- **Board:** 20x14 tiles of 16px (320x224) above a 64px panel with your hand, on a 320x288 canvas. Pointer events, so mouse and touch share one code path. The game has no audio and no saves.
+- **Debug handle:** `__debug` (a top-level `var`, so `window.__debug` inside the game frame) exposes `phase`, `mapIndex`, `turn` (and `wave`, the older name), `pityDraws`, `player` (`x`, `y`, `hp`, `handSize`, `hand`, `selected`), `guards` (and `enemies`: `x`, `y`, `hp`, `state`, `suspicionTile`), `noiseEvents` (last 3 turns) and `visibleSet(x, y)`. `__debug.dev` holds test hooks: `startMap`, `placePlayer`, `placeGuard`, `setGuardHp`, `setHand`, `play(handIndex, x, y)`, `endTurn`.
 
 ## Working on it
 

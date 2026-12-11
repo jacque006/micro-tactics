@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Susurrate: The Audition</title>
+<title>Susurrate: Versión Dos</title>
 <style>
   html, body { margin: 0; height: 100%; background: #0c0b0e; }
   body { display: flex; align-items: center; justify-content: center; }
@@ -14,8 +14,8 @@
 <canvas id="game" width="320" height="288"></canvas>
 <script>
 "use strict";
-// Susurrate Prototype 1, "The Audition". One question: is making noise to deceive guards
-// as strong a plan as attacking them? Everything here serves that question.
+// Susurrate Prototype 2, "Versión Dos". One question: with the guards' senses equal to yours, is
+// manipulating what they believe still the winning move? Everything here serves that question.
 
 // ---------- Constants ----------
 const TILE = 16;                                // the one and only tile size
@@ -25,90 +25,95 @@ const PANEL_Y = ROWS * TILE;
 const BUTTON = { x: 272, y: 228, w: 46, h: 34 }; // END TURN button
 const SLOT = { x: 2, y: 228, w: 36, h: 34, gap: 38 }; // card slot 0; slot i is at x + i * gap
 
-const HERO_VISION = 6;      // tiles
-const GUARD_VISION = 5;     // guards see a little less far than the hero: the hero gets the first look
-const GUARD_MOVE = 2;       // tiles per guard turn
+const VISION = 6;           // tiles, for the hero and the guards alike
+const GUARD_MOVE = 3;       // tiles a guard may walk per turn
+const GUARD_ACTIONS = 2;    // a guard's actions per turn: move (up to GUARD_MOVE tiles) and/or attack
 const MAX_HP = 10;
 const GUARD_DAMAGE = 3;
+const GUARD_STEP_NOISE = 1; // a guard's footsteps, like a Knife move
+const GUARD_HIT_NOISE = 3;  // noise of a blow landing on the hero
 const HAND_START = 5, DRAW_PER_TURN = 2, PLAYS_PER_TURN = 2, HAND_LIMIT = 7;
-const GRAVEL_BONUS = 2;     // extra noise radius when a move ends on gravel
-const STRUCK_NOISE = 5;     // noise radius of a blow landing on the hero
-const GUARD_STEP_NOISE = 2; // noise radius of a guard's footsteps (only Listen and your own ears pick it up)
+const GRAVEL_BONUS = 2;     // extra radius for any noise made on a gravel tile
+const EMIT_EVERY = 2;       // a walker makes noise at its start tile and every 2 tiles after
+const CHAIN_BONUS = 1;      // a second move card in the same turn goes this much farther
+const PEBBLE_RANGE = 4;
 const NOISE_TURNS = 3;      // events older than this are forgotten
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 const WALL = "#", GRASS = ".", GRAVEL = ",", EXIT = "E", START = "@";
 
-// Noise radii are in tiles. "move" cards: steps = how far you may go.
+// Every card is an action card and can also be played as a move. noise: the card's loudness.
+// As a move: range = floor(log2(noise)) + 2, and each emission has radius max(1, noise - 1).
 const CARDS = {
-  "Walk":        { kind: "move", steps: 2, noise: 2, label: "Walk" },
-  "Sneak":       { kind: "move", steps: 1, noise: 1, label: "Sneak" },
-  "Sprint":      { kind: "move", steps: 3, noise: 4, label: "Sprint" },
-  "Pebble Toss": { kind: "pebble", range: 4, noise: 3, label: "Pebble" },
-  "Knife":       { kind: "melee", damage: 3, noise: 2, label: "Knife" },
-  "Strike":      { kind: "melee", damage: 4, noise: 5, label: "Strike" },
-  "Listen":      { kind: "listen", noise: 0, label: "Listen" }
+  KNIFE:  { kind: "melee", damage: 3, noise: 2, label: "Knife" },
+  STRIKE: { kind: "melee", damage: 4, noise: 5, label: "Strike" },
+  PEBBLE: { kind: "pebble", noise: 4, label: "Pebble" },
+  LISTEN: { kind: "listen", noise: 1, label: "Listen" }
 };
 const DECK_LIST = [
-  "Walk", "Walk", "Walk", "Sneak", "Sneak", "Sprint", "Pebble Toss",
-  "Knife", "Knife", "Strike", "Strike", "Listen"
+  "KNIFE", "KNIFE", "KNIFE", "KNIFE", "STRIKE", "STRIKE",
+  "PEBBLE", "PEBBLE", "PEBBLE", "LISTEN", "LISTEN", "LISTEN"
 ];
 // The first game after the page loads opens with this hand, so a fresh load is always the same.
-const FIRST_HAND = ["Walk", "Sneak", "Pebble Toss", "Knife", "Listen"];
+const FIRST_HAND = ["KNIFE", "PEBBLE", "LISTEN", "STRIKE", "KNIFE"];
+
+function moveRange(name) { return Math.floor(Math.log2(CARDS[name].noise)) + 2; }
+function moveNoise(name) { return Math.max(1, CARDS[name].noise - 1); }
 
 // ---------- Maps ----------
 // # wall, . grass (quiet), , gravel (loud), E exit, @ hero start. 20 columns by 14 rows each.
-const MAP_YARD = `
+// Each has a loud highway (gravel, short) and a quiet bypass (grass, longer) to the exit.
+const MAP_RUN = `
 ####################
-#@...#.......#....E#
-#....#.......#.....#
-#....#..,,,..#.....#
-#.......,,,....##..#
-#.......,,,....##..#
-####.####...#####.##
-#....#.......#.....#
-#....#..,,,..#.....#
-#..................#
-#....#.......#.....#
-#....#.......#.....#
-#....#.......#.....#
+#@...#..........#.E#
+#....#.########.#..#
+#....#.########.#..#
+#......,,,,,,,,....#
+#....#.########.#..#
+#....#.########.#..#
+####.#.########.####
+#....#..........#..#
+#....#.########.#..#
+#....#.########.#..#
+#.......,,,,,......#
+####################
 ####################`;
-const MAP_WAREHOUSE = `
+const MAP_PUMP = `
 ####################
-#@.....#,,,,,,.....#
-#......#,,,,,,.....#
-#..##..#..##..#..#.#
-#..##.....##.....#.#
-#.........##..##.#.#
-#####.###.....##...#
-#...........####.###
-#.,,,,,.....#......#
-#.,,,,,..##.#......#
-#.,,,,,..##.....##.#
-#........##.....##.#
-#...........#.....E#
+#@...#............##
+#....#.##########.##
+#......##########.##
+#....#.##########.##
+######.##,,,,,,##.##
+######...,,,,,,...E#
+######.##,,,,,,##.##
+######.##,,,,,,##.##
+######.##########.##
+######.##########.##
+######.##########.##
+######............##
 ####################`;
 const MAP_CLOISTER = `
 ####################
-#@..#........#.....#
-#...#.######.#.###.#
-#...#.#,,,,#.#.#E..#
-#.....#,,,,#...#...#
-#...#.#,,,,#.#.#.###
-#...#.######.#.#...#
-#...#........#.###.#
-###.####.#####.....#
-#.......,,,,.......#
-#.......,,,,..#.####
-#...##..,,,,..#....#
-#...##........#....#
+#@....##.....##...E#
+#.....##.,,,.##....#
+#.....,,.,,,.,,....#
+#.....##.,,,.##....#
+#.....##.....##....#
+###.############.###
+###..............###
+#########.##########
+#..................#
+#.....,,,,,,,,.....#
+#.....,,,,,,,,.....#
+#..................#
 ####################`;
 
 // Each map has two guards; each guard walks its waypoints in a loop (and starts at the first one).
 const MAPS = [
-  { name: "Gravel Yard", art: MAP_YARD, patrols: [[[7, 4], [14, 4]], [[15, 10], [17, 7]]] },
-  { name: "Warehouse", art: MAP_WAREHOUSE, patrols: [[[9, 5], [7, 10]], [[13, 2], [17, 9]]] },
-  { name: "Cloister", art: MAP_CLOISTER, patrols: [[[8, 9], [17, 9]], [[8, 1], [8, 7]]] }
+  { name: "Gravel Run", art: MAP_RUN, patrols: [[[8, 4], [14, 4]], [[7, 8], [14, 8]]] },
+  { name: "Pump House", art: MAP_PUMP, patrols: [[[10, 6], [13, 6]], [[17, 3], [17, 10]]] },
+  { name: "Cloister II", art: MAP_CLOISTER, patrols: [[[9, 2], [11, 4]], [[6, 7], [14, 7]]] }
 ];
 // Title screen map buttons.
 const MAP_BUTTONS = [0, 1, 2].map((i) => ({ x: 56, y: 76 + i * 40, w: 208, h: 32 }));
@@ -124,14 +129,17 @@ let grid = [];              // grid[y][x] is one of the tile characters
 let seen = [];              // seen[y][x]: ever visible (VISITED when not visible now)
 let visible = [];           // visible[y][x]: in the hero's line of sight right now
 let hero = { x: 0, y: 0, hp: MAX_HP };
-let guards = [];            // { x, y, hp, patrol, wp, state, suspicionTile, searchTiles, lastSeen }
+let guards = [];            // { x, y, hp, patrol, wp, state, beliefTile, searchTiles }
+let beliefs = [];           // the guards' shared knowledge: { x, y, kind: "heard" | "seen", turn }
 let deck = [], hand = [], discard = [];
 let turn = 1;
 let plays = 0;              // cards played this turn
-let pityDraws = 0;
-let events = [];            // noise events: { x, y, strength, turn, src }
+let lastPlayWasMove = false;
+let events = [];            // noise events: { x, y, strength, turn, side }
 let listenTurn = -1;        // the turn Listen was last played
 let selectedCard = -1;      // index into hand, or -1
+let mode = "move";          // how the selected card will be played: move | effect
+let pending = null;         // the tile tapped once, previewed, waiting for a second tap
 let gamesStarted = 0;
 let msg = "";
 let endMsg = "";
@@ -150,9 +158,10 @@ function playerMayAct(phase) {
 function inBoard(x, y) { return x >= 0 && y >= 0 && x < COLS && y < ROWS; }
 function tileAt(x, y) { return inBoard(x, y) ? grid[y][x] : WALL; }
 function guardAt(x, y) { return guards.find((g) => g.x === x && g.y === y); }
-function isMoveCard(name) { return CARDS[name].kind === "move"; }
 function dist2(ax, ay, bx, by) { return (ax - bx) * (ax - bx) + (ay - by) * (ay - by); }
 function samePos(a, b) { return a.x === b.x && a.y === b.y; }
+function adjacent(a, b) { return Math.abs(a.x - b.x) + Math.abs(a.y - b.y) === 1; }
+function key(x, y) { return x + "," + y; }
 
 function shuffled(list) {
   const out = list.slice();
@@ -168,6 +177,7 @@ function shuffled(list) {
 // ---------- Line of sight ----------
 // Bresenham between two tiles; walls strictly between them block it. Precision is not critical,
 // so a point counts as seen if the line works in either direction (that keeps it symmetric).
+// The hero and the guards use exactly the same rules.
 function lineClear(a, b) {
   const dx = Math.abs(b.x - a.x), dy = Math.abs(b.y - a.y);
   const sx = a.x < b.x ? 1 : -1, sy = a.y < b.y ? 1 : -1;
@@ -189,72 +199,73 @@ function canSee(a, b, radius) {
 function computeVisible() {
   for (let y = 0; y < ROWS; y++) {
     for (let x = 0; x < COLS; x++) {
-      visible[y][x] = canSee(hero, { x: x, y: y }, HERO_VISION);
+      visible[y][x] = canSee(hero, { x: x, y: y }, VISION);
       if (visible[y][x]) { seen[y][x] = true; }
     }
   }
 }
 
-// ---------- Pathing ----------
-// First step of a shortest path for guard g to goal, or null (already there, or no path).
-// Walls, other guards and the hero block, except that the goal itself may be the hero's tile.
-function nextStep(g, goal) {
-  if (samePos(g, goal)) { return null; }
-  const blocked = (x, y) => {
-    if (tileAt(x, y) === WALL) { return true; }
-    const o = guardAt(x, y);
-    if (o && o !== g) { return true; }
-    return x === hero.x && y === hero.y && !(x === goal.x && y === goal.y);
-  };
-  const prev = {};
-  prev[g.x + "," + g.y] = null;
-  const queue = [{ x: g.x, y: g.y }];
-  while (queue.length) {
-    const c = queue.shift();
-    for (const [dx, dy] of DIRS) {
-      const nx = c.x + dx, ny = c.y + dy, k = nx + "," + ny;
-      if (k in prev || blocked(nx, ny)) { continue; }
-      prev[k] = c;
-      if (nx === goal.x && ny === goal.y) {
-        let step = { x: nx, y: ny };
-        while (prev[step.x + "," + step.y] !== null && !samePos(prev[step.x + "," + step.y], g)) {
-          step = prev[step.x + "," + step.y];
-        }
-        return step;
-      }
-      queue.push({ x: nx, y: ny });
-    }
-  }
-  return null;
+// ---------- Noise ----------
+// A noise made on gravel is louder: +2 radius. Grass adds nothing.
+function surfaced(x, y, strength) {
+  return strength + (tileAt(x, y) === GRAVEL ? GRAVEL_BONUS : 0);
 }
 
-// Tiles the hero can reach with at most `steps` steps (walls and guards block), not counting its own.
-function heroReach(steps) {
-  const seenKeys = {};
-  seenKeys[hero.x + "," + hero.y] = true;
+function pushEvent(x, y, strength, side) {
+  events.push({ x: x, y: y, strength: strength, turn: turn, side: side });
+}
+
+function emit(x, y, strength, side) {
+  pushEvent(x, y, surfaced(x, y, strength), side);
+}
+
+// The noise a walk along `path` makes: at the start tile and every 2 tiles after it.
+function pathEmissions(path, noise) {
   const out = [];
-  const queue = [{ x: hero.x, y: hero.y, d: 0 }];
-  while (queue.length) {
-    const c = queue.shift();
-    if (c.d === steps) { continue; }
-    for (const [dx, dy] of DIRS) {
-      const nx = c.x + dx, ny = c.y + dy, k = nx + "," + ny;
-      if (seenKeys[k] || tileAt(nx, ny) === WALL || guardAt(nx, ny)) { continue; }
-      seenKeys[k] = true;
-      out.push({ x: nx, y: ny });
-      queue.push({ x: nx, y: ny, d: c.d + 1 });
-    }
+  for (let i = 0; i < path.length; i += EMIT_EVERY) {
+    out.push({ x: path[i].x, y: path[i].y, strength: surfaced(path[i].x, path[i].y, noise) });
   }
   return out;
 }
 
-// ---------- Noise ----------
-function emit(x, y, strength, src) {
-  events.push({ x: x, y: y, strength: strength, turn: turn, src: src });
+// ---------- Hero movement ----------
+// How far the next move card goes: a second move card in a row gets the chain bonus.
+function rangeFor(name) {
+  return moveRange(name) + (plays > 0 && lastPlayWasMove ? CHAIN_BONUS : 0);
 }
 
-function moveNoise(base, x, y) {
-  return base + (tileAt(x, y) === GRAVEL ? GRAVEL_BONUS : 0);
+// Shortest paths from the hero, at most `steps` long, to every tile it can reach. Of equally short
+// paths the one with the fewest gravel tiles wins, so a careful player is not forced onto gravel.
+// Walls block, and so do guards the hero can see (it can't know about the ones it can't).
+function reach(steps) {
+  const info = {};
+  info[key(hero.x, hero.y)] = { x: hero.x, y: hero.y, d: 0, g: 0, prev: null };
+  let frontier = [info[key(hero.x, hero.y)]];
+  for (let d = 1; d <= steps; d++) {
+    const next = [];
+    for (const c of frontier) {
+      for (const [dx, dy] of DIRS) {
+        const nx = c.x + dx, ny = c.y + dy, k = key(nx, ny);
+        if (tileAt(nx, ny) === WALL || (guardAt(nx, ny) && visible[ny][nx])) { continue; }
+        const g = c.g + (tileAt(nx, ny) === GRAVEL ? 1 : 0);
+        if (!(k in info)) {
+          info[k] = { x: nx, y: ny, d: d, g: g, prev: c };
+          next.push(info[k]);
+        } else if (info[k].d === d && g < info[k].g) {
+          info[k].g = g;
+          info[k].prev = c;
+        }
+      }
+    }
+    frontier = next;
+  }
+  return info;
+}
+
+function pathFrom(node) {
+  const path = [];
+  for (let n = node; n; n = n.prev) { path.unshift({ x: n.x, y: n.y }); }
+  return path;
 }
 
 // ---------- Cards ----------
@@ -268,50 +279,77 @@ function drawCard() {
   return true;
 }
 
-// At the end of the turn, a hand with no movement card draws until it has one.
-function pityDraw() {
-  while (!hand.some(isMoveCard)) {
-    if (!drawCard()) { return; }
-    pityDraws++;
-  }
-}
-
-// Down to the hand limit, never throwing away the last movement card.
+// Oldest cards go first.
 function discardDown() {
   while (hand.length > HAND_LIMIT) {
-    let i = hand.findIndex((c, j) => !isMoveCard(c) || hand.some((o, k) => k !== j && isMoveCard(o)));
-    if (i < 0) { i = 0; }
-    discard.push(hand.splice(i, 1)[0]);
+    discard.push(hand.shift());
   }
 }
 
-// Tiles the selected card can be played on. Listen needs none.
-function targetTiles(name) {
-  const card = CARDS[name];
+function pebbleTargets() {
   const out = [];
-  if (card.kind === "move") {
-    return heroReach(card.steps);
-  }
-  if (card.kind === "pebble") {
-    for (let y = 0; y < ROWS; y++) {
-      for (let x = 0; x < COLS; x++) {
-        const t = { x: x, y: y };
-        // A wall between the hero and the tile stops the throw, whichever way the line is drawn.
-        if (tileAt(x, y) !== WALL && dist2(hero.x, hero.y, x, y) <= card.range * card.range && lineClear(hero, t) && lineClear(t, hero)) {
-          out.push(t);
-        }
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      const t = { x: x, y: y };
+      // A wall between the hero and the tile stops the throw, whichever way the line is drawn.
+      if (tileAt(x, y) !== WALL && !samePos(hero, t) && dist2(hero.x, hero.y, x, y) <= PEBBLE_RANGE * PEBBLE_RANGE && lineClear(hero, t) && lineClear(t, hero)) {
+        out.push(t);
       }
-    }
-  } else if (card.kind === "melee") {
-    for (const [dx, dy] of DIRS) {
-      if (guardAt(hero.x + dx, hero.y + dy)) { out.push({ x: hero.x + dx, y: hero.y + dy }); }
     }
   }
   return out;
 }
 
-// Play hand[index] on tile (tx, ty). Returns true if the card was played.
-function playCard(index, tx, ty) {
+// Tiles the card can be played on, as a move or as its effect. Listen is played on the hero's own tile.
+function targetTiles(name, asMove) {
+  const card = CARDS[name];
+  if (asMove) {
+    const info = reach(rangeFor(name));
+    return Object.keys(info).map((k) => info[k]).filter((n) => n.d > 0).map((n) => ({ x: n.x, y: n.y }));
+  }
+  if (card.kind === "pebble") { return pebbleTargets(); }
+  if (card.kind === "melee") {
+    const out = [];
+    for (const [dx, dy] of DIRS) {
+      if (guardAt(hero.x + dx, hero.y + dy)) { out.push({ x: hero.x + dx, y: hero.y + dy }); }
+    }
+    return out;
+  }
+  return [{ x: hero.x, y: hero.y }];
+}
+
+// What playing the card on (tx, ty) would make known to the guards. Used by the preview before
+// anything is committed. { ok, rings: [{ x, y, strength }], path }
+function project(name, asMove, tx, ty) {
+  const none = { ok: false, rings: [], path: [] };
+  if (!targetTiles(name, asMove).some((t) => t.x === tx && t.y === ty)) { return none; }
+  const card = CARDS[name];
+  if (asMove) {
+    const path = pathFrom(reach(rangeFor(name))[key(tx, ty)]);
+    return { ok: true, rings: pathEmissions(path, moveNoise(name)), path: path };
+  }
+  if (card.kind === "listen") { return { ok: true, rings: [], path: [] }; }
+  return { ok: true, rings: [{ x: tx, y: ty, strength: surfaced(tx, ty, card.noise) }], path: [] };
+}
+
+// Walk the hero along the path, making noise on the way. An unseen guard in the way stops it.
+function walkHero(path, name) {
+  let steps = path;
+  for (let i = 1; i < path.length; i++) {
+    if (guardAt(path[i].x, path[i].y)) {
+      steps = path.slice(0, i);
+      msg = "Something blocks the way.";
+      break;
+    }
+  }
+  for (const e of pathEmissions(steps, moveNoise(name))) { pushEvent(e.x, e.y, e.strength, "hero"); }
+  const last = steps[steps.length - 1];
+  hero.x = last.x;
+  hero.y = last.y;
+}
+
+// Play hand[index] on tile (tx, ty), as a move or as its effect. Returns true if the card was played.
+function playCard(index, tx, ty, asMove) {
   if (phase !== "playing" || !playerMayAct(turnSide)) { return false; }
   const name = hand[index];
   if (name === undefined) { return false; }
@@ -320,36 +358,43 @@ function playCard(index, tx, ty) {
     return false;
   }
   const card = CARDS[name];
-  if (card.kind !== "listen" && !targetTiles(name).some((t) => t.x === tx && t.y === ty)) {
-    msg = "Not a valid target for " + name + ".";
+  if (!asMove && card.kind === "listen") {   // Listen has no target: it is played on the hero's own tile
+    tx = hero.x;
+    ty = hero.y;
+  }
+  const plan = project(name, asMove, tx, ty);
+  if (!plan.ok) {
+    msg = "Not a valid target for " + card.label + ".";
     return false;
   }
-  if (card.kind === "listen") {
+  msg = "";
+  if (asMove) {
+    walkHero(plan.path, name);
+    if (msg === "") { msg = card.label + " as a move."; }
+  } else if (card.kind === "listen") {
     listenTurn = turn;
     msg = "You hold your breath and listen...";
-  } else if (card.kind === "move") {
-    hero.x = tx;
-    hero.y = ty;
-    emit(hero.x, hero.y, moveNoise(card.noise, tx, ty), "hero");
-    msg = name + ".";
   } else if (card.kind === "pebble") {
     emit(tx, ty, card.noise, "hero");
     msg = "The pebble clatters at (" + tx + "," + ty + ").";
   } else {
     const g = guardAt(tx, ty);
     g.hp -= card.damage;
-    emit(hero.x, hero.y, card.noise, "hero");
+    emit(tx, ty, card.noise, "hero");
     if (g.hp <= 0) {
       guards = guards.filter((o) => o !== g);
       msg = "A guard falls.";
     } else {
-      msg = name + ": guard at " + g.hp + " HP.";
+      msg = card.label + ": guard at " + g.hp + " HP.";
     }
   }
   hand.splice(index, 1);
   discard.push(name);
   plays++;
+  lastPlayWasMove = asMove;
   selectedCard = -1;
+  mode = "move";
+  pending = null;
   computeVisible();
   checkEnd();
   draw();
@@ -372,24 +417,50 @@ function checkEnd() {
 }
 
 // ---------- Guards ----------
+// Guards act ONLY on what the team believes: noise they heard (a tile where it was made, which may
+// not be where the hero is) and the last place any guard saw the hero. The one place a guard
+// looks at the hero's real position is perceive(): the same line-of-sight test the hero uses.
 function makeGuard(patrol) {
   return {
     x: patrol[0][0], y: patrol[0][1], hp: MAX_HP, patrol: patrol, wp: 1,
-    state: "PATROL", suspicionTile: null, searchTiles: null, lastSeen: null
+    state: "PATROL", beliefTile: null, searchTiles: []
   };
 }
 
-// Hearing: any of this turn's hero events within its radius sends the guard to that tile.
-// The tile is where the noise was made, which is not always where the hero is.
-function hear(g) {
-  if (g.state === "ALERTED") { return; }
+// Newer information replaces older: only the beliefs of the latest turn are kept.
+function addBelief(x, y, kind) {
+  beliefs = beliefs.filter((b) => b.turn === turn);
+  if (kind === "seen") { beliefs = beliefs.filter((b) => b.kind !== "seen"); }
+  const old = beliefs.find((b) => b.x === x && b.y === y);
+  if (old) {
+    if (kind === "seen") { old.kind = "seen"; }
+    return;
+  }
+  beliefs.push({ x: x, y: y, kind: kind, turn: turn });
+}
+
+function removeBelief(b) { beliefs = beliefs.filter((o) => o !== b); }
+
+// Hearing uses the same event radii the hero's own ears use. What one guard hears, both know.
+function hearEvents() {
   for (const e of events) {
-    if (e.src === "hero" && e.turn === turn && dist2(g.x, g.y, e.x, e.y) <= e.strength * e.strength) {
-      g.state = "SUSPICIOUS";
-      g.suspicionTile = { x: e.x, y: e.y };
-      g.searchTiles = null;
+    if (e.side !== "hero" || e.turn !== turn) { continue; }
+    if (guards.some((g) => dist2(g.x, g.y, e.x, e.y) <= e.strength * e.strength)) {
+      addBelief(e.x, e.y, "heard");
     }
   }
+}
+
+// The belief this guard follows: newest first, then where the hero was seen, then the nearest.
+function pickBelief(g) {
+  let best = null;
+  for (const b of beliefs) {
+    if (best === null || b.turn > best.turn) { best = b; continue; }
+    if (b.turn < best.turn) { continue; }
+    if (b.kind === "seen" && best.kind !== "seen") { best = b; continue; }
+    if (b.kind === best.kind && dist2(g.x, g.y, b.x, b.y) < dist2(g.x, g.y, best.x, best.y)) { best = b; }
+  }
+  return best;
 }
 
 function searchSpots(c) {
@@ -400,93 +471,164 @@ function searchSpots(c) {
   return out;
 }
 
-function actPatrol(g) {
-  for (let i = 0; i < GUARD_MOVE; i++) {
-    const goal = { x: g.patrol[g.wp][0], y: g.patrol[g.wp][1] };
-    if (samePos(g, goal)) {
-      g.wp = (g.wp + 1) % g.patrol.length;
-      continue;
+// First step of a shortest path for guard g to goal, or null (already there, or no path).
+// Walls block, and so do other guards unless ignoreGuards is set. Never the hero: a guard knows
+// nothing about where the hero stands.
+function nextStep(g, goal, ignoreGuards) {
+  if (samePos(g, goal)) { return null; }
+  const prev = {};
+  prev[key(g.x, g.y)] = null;
+  const queue = [{ x: g.x, y: g.y }];
+  while (queue.length) {
+    const c = queue.shift();
+    for (const [dx, dy] of DIRS) {
+      const nx = c.x + dx, ny = c.y + dy, k = key(nx, ny);
+      const o = guardAt(nx, ny);
+      if (k in prev || tileAt(nx, ny) === WALL || (o && o !== g && !ignoreGuards)) { continue; }
+      prev[k] = c;
+      if (nx === goal.x && ny === goal.y) {
+        let step = { x: nx, y: ny };
+        while (prev[key(step.x, step.y)] !== null && !samePos(prev[key(step.x, step.y)], g)) {
+          step = prev[key(step.x, step.y)];
+        }
+        return step;
+      }
+      queue.push({ x: nx, y: ny });
     }
-    const step = nextStep(g, goal);
-    if (!step) { return; }
-    g.x = step.x;
-    g.y = step.y;
   }
+  return null;
 }
 
-// Walk to the suspicious tile, look at two tiles beside it, then go back to patrolling.
-function actSuspicious(g) {
-  for (let i = 0; i < GUARD_MOVE; i++) {
-    const goal = g.searchTiles === null ? g.suspicionTile : g.searchTiles[0];
+// Can this guard see the hero right now? If so every guard learns where.
+function perceive(g) {
+  if (canSee(g, hero, VISION)) {
+    addBelief(hero.x, hero.y, "seen");
+    g.state = "ALERTED";
+    return true;
+  }
+  if (g.state === "ALERTED") { g.state = "SUSPICIOUS"; }   // line of sight lost
+  return false;
+}
+
+// Decide where g is going and take the first step towards it, or return null if it has nowhere to go.
+// Reaching a belief tile resolves it and starts a search of two tiles beside it; a goal that can't
+// be reached is dropped; with nothing left to follow the guard walks its patrol.
+function planStep(g) {
+  for (let i = 0; i < 12; i++) {
+    const b = pickBelief(g);
+    let goal;
+    let source = "patrol";
+    if (b) {
+      goal = { x: b.x, y: b.y };
+      source = "belief";
+    } else if (g.searchTiles.length > 0) {
+      goal = g.searchTiles[0];
+      source = "search";
+    } else {
+      goal = { x: g.patrol[g.wp][0], y: g.patrol[g.wp][1] };
+    }
+    if (source === "patrol") {
+      g.state = "PATROL";
+      g.beliefTile = null;
+    } else {
+      if (g.state !== "ALERTED") { g.state = "SUSPICIOUS"; }
+      g.beliefTile = { x: goal.x, y: goal.y };
+    }
     if (samePos(g, goal)) {
-      if (g.searchTiles === null) { g.searchTiles = searchSpots(g.suspicionTile); }
-      else { g.searchTiles.shift(); }
-      if (g.searchTiles.length === 0) {
-        g.state = "PATROL";
-        g.suspicionTile = null;
-        g.searchTiles = null;
-        return;
+      if (source === "belief") {
+        removeBelief(b);
+        g.searchTiles = searchSpots(goal);
+      } else if (source === "search") {
+        g.searchTiles.shift();
+      } else {
+        g.wp = (g.wp + 1) % g.patrol.length;
       }
       continue;
     }
-    const step = nextStep(g, goal);
-    if (!step) {
-      // Nowhere to go (boxed in): give up the search.
-      g.state = "PATROL";
-      g.suspicionTile = null;
-      g.searchTiles = null;
-      return;
-    }
-    g.x = step.x;
-    g.y = step.y;
+    const step = nextStep(g, goal, false);
+    if (step) { return step; }
+    // Only another guard is in the way: wait a moment rather than give the goal up.
+    if (nextStep(g, goal, true)) { return null; }
+    if (source === "belief") { removeBelief(b); }
+    else if (source === "search") { g.searchTiles.shift(); }
+    else { return null; }
   }
+  return null;
 }
 
-// Chase the hero. A guard that starts its turn next to the hero hits instead of moving.
-function actAlerted(g) {
-  const adjacent = () => Math.abs(g.x - hero.x) + Math.abs(g.y - hero.y) === 1;
-  if (adjacent()) {
-    hero.hp -= GUARD_DAMAGE;
-    startHitEffect();
-    emit(hero.x, hero.y, STRUCK_NOISE, "hero");
-    msg = "A guard hits you for " + GUARD_DAMAGE + ".";
-    return;
-  }
-  for (let i = 0; i < GUARD_MOVE && !adjacent(); i++) {
-    const step = nextStep(g, g.lastSeen);
-    if (!step) { return; }
+// One move action: up to maxSteps tiles. It ends early when the guard first sees the hero (so its
+// next action can use the news) or, once alerted, when it is next to the hero.
+function walk(g, maxSteps) {
+  const wasAlerted = g.state === "ALERTED";
+  const path = [{ x: g.x, y: g.y }];
+  for (let n = 0; n < maxSteps; n++) {
+    const step = planStep(g);
+    if (!step) { break; }
     g.x = step.x;
     g.y = step.y;
+    path.push(step);
+    const sees = perceive(g);
+    if (sees && (!wasAlerted || adjacent(g, hero))) { break; }
   }
+  if (path.length > 1) {
+    for (const e of pathEmissions(path, GUARD_STEP_NOISE)) { pushEvent(e.x, e.y, e.strength, "guard"); }
+  }
+  return path.length - 1;
 }
 
+function attack(g) {
+  hero.hp -= GUARD_DAMAGE;
+  startHitEffect();
+  emit(hero.x, hero.y, GUARD_HIT_NOISE, "guard");
+  msg = "A guard hits you for " + GUARD_DAMAGE + ".";
+  checkEnd();
+}
+
+// Two actions: move (a shared allowance of 3 tiles) and/or attack (3 damage, adjacent).
 function actGuard(g) {
-  const start = { x: g.x, y: g.y };
-  hear(g);
-  if (canSee(g, hero, GUARD_VISION)) {
-    g.state = "ALERTED";
-    g.lastSeen = { x: hero.x, y: hero.y };
-    g.suspicionTile = null;
-    g.searchTiles = null;
-  } else if (g.state === "ALERTED") {
-    g.state = "SUSPICIOUS";
-    g.suspicionTile = g.lastSeen;
-    g.searchTiles = null;
+  let actions = GUARD_ACTIONS;
+  let moveLeft = GUARD_MOVE;
+  while (actions > 0 && phase === "playing") {
+    if (perceive(g) && adjacent(g, hero)) {
+      attack(g);
+      actions--;
+      continue;
+    }
+    if (moveLeft <= 0) { break; }
+    const moved = walk(g, moveLeft);
+    if (moved === 0) { break; }
+    moveLeft -= moved;
+    actions--;
   }
-  if (g.state === "ALERTED") { actAlerted(g); }
-  else if (g.state === "SUSPICIOUS") { actSuspicious(g); }
-  else { actPatrol(g); }
-  if (!samePos(g, start)) { emit(g.x, g.y, moveNoise(GUARD_STEP_NOISE, g.x, g.y), "guard"); }
+  planPreview(g);
+}
+
+// Bring the guard's state and beliefTile up to date after its last action, without moving it.
+function planPreview(g) {
+  const b = pickBelief(g);
+  if (g.state === "ALERTED" && b) {
+    g.beliefTile = { x: b.x, y: b.y };
+  } else if (b) {
+    g.state = "SUSPICIOUS";
+    g.beliefTile = { x: b.x, y: b.y };
+  } else if (g.searchTiles.length > 0) {
+    if (g.state !== "ALERTED") { g.state = "SUSPICIOUS"; }
+    g.beliefTile = { x: g.searchTiles[0].x, y: g.searchTiles[0].y };
+  } else if (g.state !== "ALERTED") {
+    g.state = "PATROL";
+    g.beliefTile = null;
+  }
 }
 
 // ---------- Turns ----------
 function endTurn() {
   if (phase !== "playing" || !playerMayAct(turnSide)) { return false; }
   selectedCard = -1;
+  pending = null;
   turnSide = "guards";
-  pityDraw();
   discardDown();
   msg = "";
+  hearEvents();
   for (const g of guards.slice()) {
     actGuard(g);
     checkEnd();
@@ -497,6 +639,7 @@ function endTurn() {
     turn++;
     events = events.filter((e) => e.turn > turn - NOISE_TURNS);
     plays = 0;
+    lastPlayWasMove = false;
     for (let i = 0; i < DRAW_PER_TURN; i++) { drawCard(); }
     computeVisible();
   }
@@ -517,13 +660,13 @@ function setHand(names) {
   discard = [];
 }
 
-function startMap(i) {
-  const map = MAPS[i];
-  const rows = map.art.trim().split("\n");
-  mapIndex = i;
+// rows: 14 strings of 20 tiles. patrols: two lists of [x, y] waypoints.
+function startMap(index, rows, patrols) {
+  mapIndex = index;
   grid = [];
   seen = [];
   visible = [];
+  hero = { x: 1, y: 1, hp: MAX_HP };
   for (let y = 0; y < ROWS; y++) {
     grid.push([]);
     seen.push([]);
@@ -539,7 +682,8 @@ function startMap(i) {
       visible[y].push(false);
     }
   }
-  guards = map.patrols.map(makeGuard);
+  guards = patrols.map(makeGuard);
+  beliefs = [];
   deck = shuffled(DECK_LIST);
   hand = [];
   discard = [];
@@ -548,18 +692,24 @@ function startMap(i) {
   gamesStarted++;
   turn = 1;
   plays = 0;
-  pityDraws = 0;
+  lastPlayWasMove = false;
   hitStart = -1;
   hitCount = 0;
   events = [];
   listenTurn = -1;
   selectedCard = -1;
-  msg = "Pick a card, then a tile.";
+  mode = "move";
+  pending = null;
+  msg = "Pick a card, then a tile. Tap twice to commit.";
   endMsg = "";
   phase = "playing";
   turnSide = "player";
   computeVisible();
   draw();
+}
+
+function startAuthored(i) {
+  startMap(i, MAPS[i].art.trim().split("\n"), MAPS[i].patrols);
 }
 
 // ---------- Drawing ----------
@@ -596,12 +746,23 @@ function drawTerrain() {
 
 // Does the hero know about this event? Its own noise, anything it can hear, or anything Listen revealed.
 function zoneKnown(e) {
-  if (e.src === "hero") { return true; }
+  if (e.side === "hero") { return true; }
   if (listenTurn === turn) { return true; }
   return dist2(hero.x, hero.y, e.x, e.y) <= e.strength * e.strength;
 }
 
-// Noise shows as a blurred ring around the event tile: a place, never a creature.
+// A blurred ring: a place, never a creature.
+function drawFuzzyRing(x, y, strength, rgb, alpha) {
+  const cx = x * TILE + TILE / 2, cy = y * TILE + TILE / 2;
+  const r = strength * TILE + TILE / 2;
+  const grad = ctx.createRadialGradient(cx, cy, r * 0.45, cx, cy, r * 1.1);
+  grad.addColorStop(0, "rgba(" + rgb + ",0)");
+  grad.addColorStop(0.6, "rgba(" + rgb + "," + alpha + ")");
+  grad.addColorStop(1, "rgba(" + rgb + ",0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(cx - r * 1.1, cy - r * 1.1, r * 2.2, r * 2.2);
+}
+
 function drawNoiseZones() {
   ctx.save();
   ctx.beginPath();
@@ -611,26 +772,46 @@ function drawNoiseZones() {
     const age = turn - e.turn;
     if (age > 2 || !zoneKnown(e)) { continue; }
     const alpha = [0.55, 0.32, 0.16][age];
-    const cx = e.x * TILE + TILE / 2, cy = e.y * TILE + TILE / 2;
-    const r = e.strength * TILE + TILE / 2;
-    const rgb = e.src === "hero" ? "255,220,120" : "140,210,255";
-    const grad = ctx.createRadialGradient(cx, cy, r * 0.45, cx, cy, r * 1.1);
-    grad.addColorStop(0, "rgba(" + rgb + ",0)");
-    grad.addColorStop(0.6, "rgba(" + rgb + "," + alpha + ")");
-    grad.addColorStop(1, "rgba(" + rgb + ",0)");
-    ctx.fillStyle = grad;
-    ctx.fillRect(cx - r * 1.1, cy - r * 1.1, r * 2.2, r * 2.2);
+    drawFuzzyRing(e.x, e.y, e.strength, e.side === "hero" ? "255,220,120" : "140,210,255", alpha);
   }
   ctx.restore();
 }
 
+// Selected card: its legal tiles, and for the tile tapped once, the path and the noise bill.
 function drawHighlights() {
   if (selectedCard < 0 || hand[selectedCard] === undefined) { return; }
-  const kind = CARDS[hand[selectedCard]].kind;
-  const color = kind === "melee" ? "rgba(230,70,60,0.5)" : "rgba(90,170,255,0.35)";
-  for (const t of targetTiles(hand[selectedCard])) {
+  const name = hand[selectedCard];
+  const asMove = mode === "move";
+  const color = !asMove && CARDS[name].kind === "melee" ? "rgba(230,70,60,0.5)" : "rgba(90,170,255,0.35)";
+  for (const t of targetTiles(name, asMove)) {
     rect(t.x * TILE, t.y * TILE, TILE, TILE, color);
   }
+  if (pending === null) { return; }
+  const plan = project(name, asMove, pending.x, pending.y);
+  if (!plan.ok) { return; }
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, VIEW_W, PANEL_Y);
+  ctx.clip();
+  for (const r of plan.rings) {
+    drawFuzzyRing(r.x, r.y, r.strength, "255,255,255", 0.5);
+    ctx.strokeStyle = "rgba(255,255,255,0.7)";
+    ctx.beginPath();
+    ctx.arc(r.x * TILE + TILE / 2, r.y * TILE + TILE / 2, r.strength * TILE + TILE / 2, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  if (plan.path.length > 1) {
+    ctx.strokeStyle = "rgba(255,255,255,0.9)";
+    ctx.beginPath();
+    plan.path.forEach((p, i) => {
+      const px = p.x * TILE + TILE / 2, py = p.y * TILE + TILE / 2;
+      if (i === 0) { ctx.moveTo(px, py); } else { ctx.lineTo(px, py); }
+    });
+    ctx.stroke();
+  }
+  ctx.strokeStyle = "#ffe080";
+  ctx.strokeRect(pending.x * TILE + 0.5, pending.y * TILE + 0.5, TILE - 1, TILE - 1);
+  ctx.restore();
 }
 
 // Guards are drawn only on tiles in the hero's line of sight. No marker, arrow or hint anywhere else.
@@ -688,14 +869,16 @@ function drawHitOverlay() {
 function drawPanel() {
   rect(0, PANEL_Y, VIEW_W, VIEW_H - PANEL_Y, "#17151b");
   for (let i = 0; i < hand.length && i < HAND_LIMIT; i++) {
-    const card = CARDS[hand[i]];
+    const name = hand[i];
+    const card = CARDS[name];
     const x = SLOT.x + i * SLOT.gap, y = SLOT.y;
     const ready = plays < PLAYS_PER_TURN;
     rect(x, y, SLOT.w, SLOT.h, i === selectedCard ? "#6b5a2a" : "#2d2a35");
     ctx.strokeStyle = i === selectedCard ? "#ffe080" : "#555060";
     ctx.strokeRect(x + 0.5, y + 0.5, SLOT.w - 1, SLOT.h - 1);
-    drawText(card.label, x + SLOT.w / 2, y + 14, 8, ready ? "#f0e6c8" : "#7a7468", "center");
-    drawText(card.kind === "listen" ? "ear" : "r" + card.noise, x + SLOT.w / 2, y + 27, 8, "#9fb4c8", "center");
+    drawText(card.label, x + SLOT.w / 2, y + 11, 8, ready ? "#f0e6c8" : "#7a7468", "center");
+    drawText("mv" + moveRange(name) + " n" + moveNoise(name), x + SLOT.w / 2, y + 22, 8, "#9fb4c8", "center");
+    drawText(card.kind === "listen" ? "fx ear" : "fx n" + card.noise, x + SLOT.w / 2, y + 31, 8, "#e0b070", "center");
   }
   const on = plays >= PLAYS_PER_TURN;
   rect(BUTTON.x, BUTTON.y, BUTTON.w, BUTTON.h, on ? "#7a2e22" : "#3a3028");
@@ -703,15 +886,16 @@ function drawPanel() {
   ctx.strokeRect(BUTTON.x + 0.5, BUTTON.y + 0.5, BUTTON.w - 1, BUTTON.h - 1);
   drawText("END", BUTTON.x + BUTTON.w / 2, BUTTON.y + 15, 9, on ? "#f0e6c8" : "#a8987e", "center");
   drawText("TURN", BUTTON.x + BUTTON.w / 2, BUTTON.y + 26, 9, on ? "#f0e6c8" : "#a8987e", "center");
-  drawText("HP " + hero.hp + "/" + MAX_HP + "   Turn " + turn + "   Plays " + (PLAYS_PER_TURN - plays) + "/" + PLAYS_PER_TURN + "   Deck " + deck.length, 4, 276, 8, "#d8d0bc");
+  const how = selectedCard < 0 ? "" : "  Playing as: " + (mode === "move" ? "MOVE" : "EFFECT");
+  drawText("HP " + hero.hp + "/" + MAX_HP + "  Turn " + turn + "  Plays " + (PLAYS_PER_TURN - plays) + "/" + PLAYS_PER_TURN + "  Deck " + deck.length + how, 4, 276, 8, "#d8d0bc");
   drawText(msg, 4, 285, 8, "#9fb4c8");
 }
 
 function drawTitle() {
   rect(0, 0, VIEW_W, VIEW_H, "#0c0b0e");
   drawText("SUSURRATE", VIEW_W / 2, 36, 26, "#e6dcc0", "center");
-  drawText("Prototype 1: The Audition", VIEW_W / 2, 54, 10, "#9fb4c8", "center");
-  drawText("Hear. See. Mislead.", VIEW_W / 2, 66, 8, "#7a7468", "center");
+  drawText("Prototype 2: Versión Dos", VIEW_W / 2, 54, 10, "#9fb4c8", "center");
+  drawText("The fair duel. Hear. See. Mislead.", VIEW_W / 2, 66, 8, "#7a7468", "center");
   for (let i = 0; i < MAPS.length; i++) {
     const b = MAP_BUTTONS[i];
     rect(b.x, b.y, b.w, b.h, "#2d2a35");
@@ -746,10 +930,27 @@ function draw() {
 // ---------- Input (pointer events cover mouse and touch) ----------
 function inRect(px, py, r) { return px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h; }
 
+// Tap a legal tile once to see the noise it would make; tap it again to commit.
+function tapTile(x, y) {
+  if (selectedCard < 0) { return; }
+  const name = hand[selectedCard];
+  const asMove = mode === "move";
+  if (!targetTiles(name, asMove).some((t) => t.x === x && t.y === y)) {
+    pending = null;
+    msg = "Not a valid target for " + CARDS[name].label + ".";
+  } else if (pending !== null && pending.x === x && pending.y === y) {
+    playCard(selectedCard, x, y, asMove);
+  } else {
+    pending = { x: x, y: y };
+    msg = "White rings: the noise this makes. Tap again to commit.";
+  }
+  draw();
+}
+
 function tap(px, py) {
   if (phase === "title") {
     for (let i = 0; i < MAPS.length; i++) {
-      if (inRect(px, py, MAP_BUTTONS[i])) { startMap(i); return; }
+      if (inRect(px, py, MAP_BUTTONS[i])) { startAuthored(i); return; }
     }
     return;
   }
@@ -762,16 +963,23 @@ function tap(px, py) {
   if (py >= PANEL_Y) {
     for (let i = 0; i < hand.length && i < HAND_LIMIT; i++) {
       if (!inRect(px, py, { x: SLOT.x + i * SLOT.gap, y: SLOT.y, w: SLOT.w, h: SLOT.h })) { continue; }
-      if (CARDS[hand[i]].kind === "listen") { playCard(i, 0, 0); }
-      else { selectedCard = selectedCard === i ? -1 : i; draw(); }
+      // Tap a card to select it as a MOVE; tap it again to switch to its EFFECT; a third tap puts it back.
+      if (selectedCard !== i) {
+        selectedCard = i;
+        mode = "move";
+      } else if (mode === "move") {
+        mode = "effect";
+        if (CARDS[hand[i]].kind === "listen") { msg = "Tap yourself to listen."; }
+      } else {
+        selectedCard = -1;
+      }
+      pending = null;
+      draw();
       return;
     }
     return;
   }
-  if (selectedCard >= 0) {
-    playCard(selectedCard, Math.floor(px / TILE), Math.floor(py / TILE));
-    draw();
-  }
+  tapTile(Math.floor(px / TILE), Math.floor(py / TILE));
 }
 
 canvas.addEventListener("pointerdown", (ev) => {
@@ -782,47 +990,64 @@ canvas.addEventListener("pointerdown", (ev) => {
 
 // ---------- Debug handle ----------
 // Read by the tests and the capture tool (rule 4 in CLAUDE.md). A top-level var is window.__debug;
-// the lint does not allow naming window. `enemies` and `wave` are the
-// older names for `guards` and `turn`. `dev` is a set of test hooks for setting up positions;
-// they change state the same way the game does, but let a test skip the dice.
+// the lint does not allow naming window. `enemies` and `wave` are the older names for `guards`
+// and `turn`. `dev` is a set of test hooks for setting up positions; they change state the same way
+// the game does, but let a test skip the dice.
+function copyTile(t) { return t ? { x: t.x, y: t.y } : null; }
+
 var __debug = {
   get phase() { return phase; },
   get mapIndex() { return mapIndex; },
   get turn() { return turn; },
   get wave() { return turn; },
-  get pityDraws() { return pityDraws; },
   get hitCount() { return hitCount; },
+  get listening() { return listenTurn === turn; },
   get player() {
-    return { x: hero.x, y: hero.y, hp: hero.hp, handSize: hand.length, hand: hand.slice(), selected: selectedCard >= 0 ? hand[selectedCard] : null };
+    return { x: hero.x, y: hero.y, hp: hero.hp, handSize: hand.length, hand: hand.slice(), selected: selectedCard >= 0 ? hand[selectedCard] : null, mode: mode, plays: plays };
   },
   get guards() {
-    return guards.map((g) => ({
-      x: g.x, y: g.y, hp: g.hp, state: g.state,
-      suspicionTile: g.suspicionTile ? { x: g.suspicionTile.x, y: g.suspicionTile.y } : null
-    }));
+    return guards.map((g) => ({ x: g.x, y: g.y, hp: g.hp, state: g.state, beliefTile: copyTile(g.beliefTile) }));
   },
   get enemies() { return this.guards; },
-  // Noise events of the last 3 turns (this one and the two before).
+  // The team's shared knowledge: where noise was heard and where the hero was last seen.
+  get sharedBeliefs() { return beliefs.map((b) => ({ x: b.x, y: b.y, kind: b.kind, turn: b.turn })); },
+  // Noise events of the last 3 turns (this one and the two before), from both sides.
   get noiseEvents() {
-    return events.filter((e) => e.turn > turn - NOISE_TURNS).map((e) => ({ x: e.x, y: e.y, strength: e.strength, turn: e.turn, src: e.src }));
+    return events.filter((e) => e.turn > turn - NOISE_TURNS).map((e) => ({ x: e.x, y: e.y, strength: e.strength, turn: e.turn, side: e.side }));
+  },
+  // Cards by name across deck, hand and discard.
+  get deckCounts() {
+    const out = {};
+    for (const n of deck.concat(hand, discard)) { out[n] = (out[n] || 0) + 1; }
+    return out;
+  },
+  get maps() {
+    return MAPS.map((m) => ({ name: m.name, rows: m.art.trim().split("\n"), patrols: m.patrols }));
   },
   // Is tile (x, y) in the hero's line of sight right now?
   visibleSet: (x, y) => inBoard(x, y) && visible[y][x],
   dev: {
-    startMap: (i) => { startMap(i); },
+    startMap: (i) => { startAuthored(i); },
+    startArena: (rows, patrols) => {
+      if (rows.length !== ROWS || rows.some((r) => r.length !== COLS)) { throw new Error("startArena: need " + ROWS + " rows of " + COLS); }
+      startMap(-1, rows, patrols);
+    },
     placePlayer: (x, y) => { hero.x = x; hero.y = y; computeVisible(); draw(); },
     placeGuard: (i, x, y) => {
       const g = guards[i];
       g.x = x;
       g.y = y;
       g.state = "PATROL";
-      g.suspicionTile = null;
-      g.searchTiles = null;
+      g.beliefTile = null;
+      g.searchTiles = [];
       draw();
     },
     setGuardHp: (i, hp) => { guards[i].hp = hp; },
     setHand: (names) => { setHand(names); draw(); },
-    play: (i, x, y) => playCard(i, x, y),
+    addBelief: (x, y) => { addBelief(x, y, "heard"); },
+    play: (i, x, y) => playCard(i, x, y, false),
+    move: (i, x, y) => playCard(i, x, y, true),
+    preview: (i, how, x, y) => project(hand[i], how === "move", x, y),
     endTurn: () => endTurn()
   }
 };

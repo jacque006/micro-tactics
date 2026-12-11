@@ -48,4 +48,29 @@ const ARENA_B = {
   patrols: [[[6, 3], [9, 3]], [[13, 3], [17, 3]]]
 };
 
-module.exports = { ARENA_A, ARENA_B };
+// C: a small ring. The hero starts at (1,6); the exit is the top right corner (7,2). A guard patrols
+// the top corridor next to the exit, so the top route is shut. The quiet way round is the bottom
+// corridor and up the right column, but the guard sees the exit end of it from (5,2) unless
+// something draws it away: a pebble into the top left corner at (1,2). The second guard is sealed
+// in the chamber at the bottom right.
+const ARENA_C = {
+  rows: [
+    "####################",
+    "####################",
+    "#......E############",
+    "#.#####.############",
+    "#.#####.############",
+    "#.#####.############",
+    "#.......############",
+    "####################",
+    "############.......#",
+    "############.......#",
+    "############.......#",
+    "############.......#",
+    "############.......#",
+    "####################"
+  ],
+  patrols: [[[3, 2], [5, 2]], [[13, 9], [17, 9]]]
+};
+
+module.exports = { ARENA_A, ARENA_B, ARENA_C };

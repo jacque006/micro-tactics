@@ -403,9 +403,10 @@ test("noise events are kept for 3 turns", async ({ page }) => {
   const frame = await setup(page, ARENA_A, { hero: { x: 1, y: 3 }, guards: SEALED, hand: ["PEBBLE"] });
   await play(frame, 0, 4, 3);
   for (let i = 0; i < 2; i++) { await endTurn(frame); }
-  expect((await events(frame)).filter((e) => e.turn === 1)).toHaveLength(1); // turn 3: still known
+  const fromHero = async () => (await events(frame)).filter((e) => e.turn === 1 && e.side === "hero");
+  expect(await fromHero()).toHaveLength(1); // turn 3: still known
   await endTurn(frame);
-  expect((await events(frame)).filter((e) => e.turn === 1)).toHaveLength(0);
+  expect(await fromHero()).toHaveLength(0);
 });
 
 // ---------- Preview ----------

@@ -47,6 +47,12 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           include_comments_by_actor: jacque006
           display_report: "false"   # the step summary is public
+          # The action treats every [bot]-authored PR as untrusted and then denies npm, node,
+          # python and similar, so Claude couldn't build or test follow-ups on its own PRs.
+          # Here only the owner's and claude[bot]'s PRs reach this job (the if: above), and only
+          # the owner and Claude can push to claude/ branches, so the code is theirs.
+          # Revisit if anyone else gets write access.
+          restrict_untrusted_prs: "false"
           # No web access, no reading other people's comments through gh, no npx package fetches.
           # Running the tests runs Node code Claude wrote; that is expected. The token's reach,
           # and CI's agent-scope check, are what limit it.

@@ -58,13 +58,13 @@ test("brawl: sprint in and kill a guard, and pay for it", async ({ page }) => {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   const frame = await start(page, ARENA_A, [1, 3], [[6, 3], [17, 11]]);
-  // Turn 1: Strike as a move closes 4 tiles; Knife lands 3 damage (10 -> 7). The guard hits back twice.
+  // Turn 1: Strike as a move closes 4 tiles; Knife lands 3 damage (10 -> 7). The guard hits back once (3 damage).
   await hand(frame, ["STRIKE", "KNIFE", "KNIFE"]);
   expect(await move(frame, 0, 5, 3)).toBe(true);
   expect(await play(frame, 0, 6, 3)).toBe(true);
   expect((await guards(frame))[0].hp).toBe(7);
   await endTurn(frame);
-  expect((await player(frame)).hp).toBe(4);
+  expect((await player(frame)).hp).toBe(7);
   // Turn 2: Knife then Strike: 7 -> 4 -> dead. The other guard is still sealed away, so the game goes on.
   await hand(frame, ["KNIFE", "STRIKE"]);
   expect(await play(frame, 0, 6, 3)).toBe(true);

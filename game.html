@@ -574,7 +574,7 @@ function walk(g, maxSteps) {
   const path = [{ x: g.x, y: g.y }];
   for (let n = 0; n < maxSteps; n++) {
     const step = planStep(g);
-    if (!step) { break; }
+    if (!step || samePos(step, hero)) { break; }   // a guard stops beside the hero, never on top of it
     g.x = step.x;
     g.y = step.y;
     path.push(step);

@@ -448,7 +448,9 @@ test("eliminating both guards wins", async ({ page }) => {
 
 test("hero HP at 0 loses", async ({ page }) => {
   const frame = await setup(page, ARENA_A, { hero: { x: 1, y: 3 }, guards: [{ x: 2, y: 3 }, { x: 1, y: 4 }], hand: ["KNIFE"] });
-  await endTurn(frame); // 4 attacks x 3 = 12
+  await endTurn(frame); // 2 guards x 1 attack x 3 = 6, so 10 -> 4
+  expect((await player(frame)).hp).toBe(4);
+  await endTurn(frame); // 4 -> -2
   expect(await frame.evaluate(() => window.__debug.phase)).toBe("lost");
   expect((await player(frame)).hp).toBeLessThanOrEqual(0);
 });

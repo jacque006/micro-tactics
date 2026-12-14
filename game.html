@@ -26,8 +26,8 @@ const BUTTON = { x: 272, y: 228, w: 46, h: 34 }; // END TURN button
 const SLOT = { x: 2, y: 228, w: 36, h: 34, gap: 38 }; // card slot 0; slot i is at x + i * gap
 
 const VISION = 6;           // tiles, for the hero and the guards alike
-const GUARD_MOVE = 3;       // tiles a guard may walk per turn
-const GUARD_ACTIONS = 2;    // a guard's actions per turn: move (up to GUARD_MOVE tiles) and/or attack
+const GUARD_MOVE = 4;       // tiles a guard may walk per turn, split over its moves
+const GUARD_ACTIONS = 2;    // a guard's actions per turn: move (up to GUARD_MOVE tiles) and/or one attack
 const MAX_HP = 10;
 const GUARD_DAMAGE = 3;
 const GUARD_STEP_NOISE = 1; // a guard's footsteps, like a Knife move
@@ -37,6 +37,7 @@ const GRAVEL_BONUS = 2;     // extra radius for any noise made on a gravel tile
 const EMIT_EVERY = 2;       // a walker makes noise at its start tile and every 2 tiles after
 const CHAIN_BONUS = 1;      // a second move card in the same turn goes this much farther
 const PEBBLE_RANGE = 4;
+const PEBBLE_DAMAGE = 1;    // a pebble that lands on a guard hurts it this much
 const NOISE_TURNS = 3;      // events older than this are forgotten
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
@@ -377,6 +378,16 @@ function playCard(index, tx, ty, asMove) {
   } else if (card.kind === "pebble") {
     emit(tx, ty, card.noise, "hero");
     msg = "The pebble clatters at (" + tx + "," + ty + ").";
+    const hit = guardAt(tx, ty);
+    if (hit) {
+      hit.hp -= PEBBLE_DAMAGE;
+      if (hit.hp <= 0) {
+        guards = guards.filter((o) => o !== hit);
+        msg = "The pebble fells a guard.";
+      } else {
+        msg = "The pebble hits a guard: " + hit.hp + " HP.";
+      }
+    }
   } else {
     const g = guardAt(tx, ty);
     g.hp -= card.damage;
@@ -584,13 +595,15 @@ function attack(g) {
   checkEnd();
 }
 
-// Two actions: move (a shared allowance of 3 tiles) and/or attack (3 damage, adjacent).
+// Two actions: move (a shared allowance of 4 tiles) and/or one attack (3 damage, adjacent).
 function actGuard(g) {
   let actions = GUARD_ACTIONS;
   let moveLeft = GUARD_MOVE;
+  let attacked = false;
   while (actions > 0 && phase === "playing") {
-    if (perceive(g) && adjacent(g, hero)) {
+    if (!attacked && perceive(g) && adjacent(g, hero)) {
       attack(g);
+      attacked = true;
       actions--;
       continue;
     }
@@ -873,12 +886,18 @@ function drawPanel() {
     const card = CARDS[name];
     const x = SLOT.x + i * SLOT.gap, y = SLOT.y;
     const ready = plays < PLAYS_PER_TURN;
-    rect(x, y, SLOT.w, SLOT.h, i === selectedCard ? "#6b5a2a" : "#2d2a35");
-    ctx.strokeStyle = i === selectedCard ? "#ffe080" : "#555060";
+    const sel = i === selectedCard && ready;
+    const asMove = sel && mode === "move";
+    const asEffect = sel && mode === "effect";
+    // Unselected: grey. Selected as a move: blue frame, bright move line. Selected as effect: orange frame, bright effect line.
+    rect(x, y, SLOT.w, SLOT.h, asMove ? "#24405e" : asEffect ? "#6b4020" : "#2d2a35");
+    ctx.strokeStyle = asMove ? "#6ec0ff" : asEffect ? "#ffa040" : "#555060";
+    ctx.lineWidth = sel ? 2 : 1;
     ctx.strokeRect(x + 0.5, y + 0.5, SLOT.w - 1, SLOT.h - 1);
+    ctx.lineWidth = 1;
     drawText(card.label, x + SLOT.w / 2, y + 11, 8, ready ? "#f0e6c8" : "#7a7468", "center");
-    drawText("mv" + moveRange(name) + " n" + moveNoise(name), x + SLOT.w / 2, y + 22, 8, "#9fb4c8", "center");
-    drawText(card.kind === "listen" ? "fx ear" : "fx n" + card.noise, x + SLOT.w / 2, y + 31, 8, "#e0b070", "center");
+    drawText("→" + moveRange(name) + " 🔊" + moveNoise(name), x + SLOT.w / 2, y + 22, asMove ? 9 : 8, asMove ? "#bfe6ff" : "#7f93a6", "center");
+    drawText(card.kind === "listen" ? "⚡ ear" : "⚡🔊" + card.noise, x + SLOT.w / 2, y + 31, asEffect ? 9 : 8, asEffect ? "#ffd9a0" : "#a88a5c", "center");
   }
   const on = plays >= PLAYS_PER_TURN;
   rect(BUTTON.x, BUTTON.y, BUTTON.w, BUTTON.h, on ? "#7a2e22" : "#3a3028");
@@ -932,7 +951,7 @@ function inRect(px, py, r) { return px >= r.x && px < r.x + r.w && py >= r.y && 
 
 // Tap a legal tile once to see the noise it would make; tap it again to commit.
 function tapTile(x, y) {
-  if (selectedCard < 0) { return; }
+  if (selectedCard < 0 || plays >= PLAYS_PER_TURN) { return; }
   const name = hand[selectedCard];
   const asMove = mode === "move";
   if (!targetTiles(name, asMove).some((t) => t.x === x && t.y === y)) {
@@ -963,6 +982,11 @@ function tap(px, py) {
   if (py >= PANEL_Y) {
     for (let i = 0; i < hand.length && i < HAND_LIMIT; i++) {
       if (!inRect(px, py, { x: SLOT.x + i * SLOT.gap, y: SLOT.y, w: SLOT.w, h: SLOT.h })) { continue; }
+      if (plays >= PLAYS_PER_TURN) {
+        msg = "No plays left. End the turn.";
+        draw();
+        return;
+      }
       // Tap a card to select it as a MOVE; tap it again to switch to its EFFECT; a third tap puts it back.
       if (selectedCard !== i) {
         selectedCard = i;

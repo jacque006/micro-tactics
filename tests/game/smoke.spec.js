@@ -283,10 +283,10 @@ test("team-share: one guard sees the hero and the other, with no line of sight, 
   expect(b.beliefTile).toEqual({ x: 1, y: 3 });
   expect(await frame.evaluate(() => window.__debug.sharedBeliefs.some((s) => s.kind === "seen" && s.x === 1 && s.y === 3))).toBe(true);
   expect(await frame.evaluate(() => window.__debug.visibleSet(13, 3))).toBe(false);
-  // It moved, and no more than 3 tiles.
+  // It moved, and no more than 4 tiles.
   const moved = Math.abs(b.x - 13) + Math.abs(b.y - 3);
   expect(moved).toBeGreaterThan(0);
-  expect(moved).toBeLessThanOrEqual(3);
+  expect(moved).toBeLessThanOrEqual(4);
 });
 
 // ---------- 7. Pebble ----------
@@ -322,9 +322,16 @@ test("a pebble pulls a guard to the tile it landed on", async ({ page }) => {
   expect(g.beliefTile).toEqual({ x: 10, y: 5 });
 });
 
+test("a pebble that lands on a guard deals 1 damage", async ({ page }) => {
+  const frame = await setup(page, ARENA_A, { hero: { x: 1, y: 3 }, guards: [{ x: 4, y: 3 }, SEALED[1]], hand: ["PEBBLE", "KNIFE"] });
+  const before = await frame.evaluate(() => window.__debug.enemies[0].hp);
+  expect(await play(frame, 0, 4, 3)).toBe(true);
+  expect(await frame.evaluate(() => window.__debug.enemies[0].hp)).toBe(before - 1);
+});
+
 // ---------- 8. Two guard actions ----------
 
-test("a patrolling guard with an unreachable belief still moves at most 3 tiles", async ({ page }) => {
+test("a patrolling guard with an unreachable belief still moves at most 4 tiles", async ({ page }) => {
   const frame = await setup(page, ARENA_B, { hero: { x: 1, y: 1 }, guards: [{ x: 18, y: 5 }, { x: 13, y: 3 }], hand: ["KNIFE"] });
   // A belief inside a wall can never be reached. The guard drops it and walks its route.
   await frame.evaluate(() => window.__debug.dev.addBelief(0, 0));
@@ -332,17 +339,17 @@ test("a patrolling guard with an unreachable belief still moves at most 3 tiles"
   const g = await guard(frame, 1);
   expect(g.state).toBe("PATROL");
   expect(g.beliefTile).toBeNull();
-  // Its route runs along row 3 to (17,3): 3 tiles, not 6.
-  expect({ x: g.x, y: g.y }).toEqual({ x: 16, y: 3 });
+  // Its route runs along row 3 to (17,3): 4 tiles, not 8.
+  expect({ x: g.x, y: g.y }).toEqual({ x: 17, y: 3 });
   expect(await frame.evaluate(() => window.__debug.sharedBeliefs)).toEqual([]);
   // Guards make footstep noise on the same event system, tagged with their side.
   expect((await events(frame)).some((e) => e.side === "guard")).toBe(true);
 });
 
-test("a guard next to the hero it sees attacks twice in one turn", async ({ page }) => {
+test("a guard next to the hero it sees attacks only once in one turn", async ({ page }) => {
   const frame = await setup(page, ARENA_A, { hero: { x: 1, y: 3 }, guards: [{ x: 2, y: 3 }, SEALED[1]], hand: ["KNIFE"] });
   await endTurn(frame);
-  expect((await player(frame)).hp).toBe(4); // 2 attacks x 3 damage
+  expect((await player(frame)).hp).toBe(7); // 1 attack x 3 damage
   expect((await guard(frame, 0)).state).toBe("ALERTED");
   expect(await frame.evaluate(() => window.__debug.hitCount)).toBeGreaterThan(0);
 });

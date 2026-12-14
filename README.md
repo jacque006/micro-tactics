@@ -50,7 +50,7 @@ Vision is 6 tiles for everyone, blocked by walls. Tiles are unknown (black), vis
 
 Two per map, each walking its own authored waypoints. 10 HP, 3 damage per hit, vision 6 like you. They share everything: **anything one guard sees or hears, both know at once.** One sight of you tells both guards where you were last seen.
 
-Each turn a guard has **two actions**: move (up to 3 tiles in all) and/or attack (an adjacent hero it sees, 3 damage). So it can move and attack, or attack twice. There are no guard cards and no attacks of opportunity.
+Each turn a guard has **two actions**: move (up to 4 tiles in all, which it may split over its moves) and/or attack (one attack per turn, an adjacent hero it sees, 3 damage). A pebble that lands on a guard hurts it for 1. Cards show `→ n` (move range), `🔊 n` (noise) and `⚡` (effect). There are no guard cards and no attacks of opportunity.
 
 - **PATROL**: walk the waypoints.
 - **SUSPICIOUS**: head for the team's best belief (the newest heard noise, or the last-seen tile), look at 2 tiles beside it, then go back to PATROL. A belief that can't be reached is dropped.

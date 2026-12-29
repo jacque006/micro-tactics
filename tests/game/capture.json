@@ -1,30 +1,137 @@
 {
-  "_comment": "What tools/capture.js shows in this PR's preview comment. Format: tools/CAPTURE.md. The first game after a page load opens with Walk, Sneak, Pebble Toss, Knife, Listen (slots 0-4). Each slot is 38px wide from x=2, so tap tile x 1, 3, 6, 8, 10 on row 14. After Pebble Toss is played the hand shifts, so Listen is at x 8.",
+  "_comment": "What tools/capture.js shows in this PR's preview comment. Format: tools/CAPTURE.md. The first game after a page load opens with Knife, Pebble, Listen, Strike, Knife (slots 0-4). Each slot is 38px wide from x=2, so tap tile x 1, 3, 6, 8, 10 on row 14. Tapping a card selects it as a MOVE, tapping it again switches to its EFFECT. Tapping a tile once previews the noise (white rings); tapping it again commits.",
   "steps": [
-    { "shot": "title" },
-    { "record": "start" },
-    { "tap": [8, 5] },
-    { "waitFor": { "path": "phase", "equals": "playing" } },
-    { "wait": 800 },
-    { "tap": [6, 14] },
-    { "waitFor": { "path": "player.selected", "equals": "Pebble Toss" } },
-    { "wait": 800 },
-    { "tap": [4, 3] },
-    { "waitFor": { "path": "player.handSize", "equals": 4 } },
-    { "wait": 1200 },
-    { "shot": "pebble-noise-zone" },
-    { "tap": [8, 14] },
-    { "waitFor": { "path": "player.handSize", "equals": 3 } },
-    { "wait": 1000 },
-    { "endTurn": true },
-    { "waitFor": { "path": "turn", "equals": 2 } },
-    { "wait": 1500 },
-    { "tap": [1, 14] },
-    { "waitFor": { "path": "player.selected", "equals": "Walk" } },
-    { "tap": [2, 1] },
-    { "waitFor": { "path": "player.x", "equals": 2 } },
-    { "wait": 1000 },
-    { "shot": "after-bait" },
-    { "record": "stop" }
+    {
+      "record": "start"
+    },
+    {
+      "tap": [
+        8,
+        5
+      ]
+    },
+    {
+      "waitFor": {
+        "path": "phase",
+        "equals": "playing"
+      }
+    },
+    {
+      "wait": 800
+    },
+    {
+      "tap": [
+        3,
+        14
+      ]
+    },
+    {
+      "waitFor": {
+        "path": "player.selected",
+        "equals": "PEBBLE"
+      }
+    },
+    {
+      "tap": [
+        3,
+        14
+      ]
+    },
+    {
+      "waitFor": {
+        "path": "player.mode",
+        "equals": "effect"
+      }
+    },
+    {
+      "tap": [
+        3,
+        1
+      ]
+    },
+    {
+      "wait": 1500
+    },
+    {
+      "shot": "pebble-preview"
+    },
+    {
+      "tap": [
+        3,
+        1
+      ]
+    },
+    {
+      "waitFor": {
+        "path": "player.handSize",
+        "equals": 4
+      }
+    },
+    {
+      "wait": 800
+    },
+    {
+      "waitFor": {
+        "path": "player.mode",
+        "equals": "move"
+      }
+    },
+    {
+      "tap": [
+        1,
+        14
+      ]
+    },
+    {
+      "waitFor": {
+        "path": "player.selected",
+        "equals": "KNIFE"
+      }
+    },
+    {
+      "tap": [
+        3,
+        2
+      ]
+    },
+    {
+      "wait": 1500
+    },
+    {
+      "shot": "move-preview"
+    },
+    {
+      "tap": [
+        3,
+        2
+      ]
+    },
+    {
+      "waitFor": {
+        "path": "player.x",
+        "equals": 3
+      }
+    },
+    {
+      "wait": 1000
+    },
+    {
+      "endTurn": true
+    },
+    {
+      "waitFor": {
+        "path": "turn",
+        "equals": 2
+      }
+    },
+    {
+      "wait": 1500
+    },
+    {
+      "shot": "after-move"
+    },
+    {
+      "record": "stop"
+    }
   ]
 }

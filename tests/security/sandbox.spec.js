@@ -132,7 +132,9 @@ test("inside another site's sandbox, saves fall back to memory", async ({ page }
 // that makes one API impossible to remove, the way a browser might.
 for (const [fixture, what] of [["locked-rtc", "WebRTC"], ["locked-clipboard", "the clipboard"]]) {
   test(`the game doesn't start when ${what} can't be removed`, async ({ page }) => {
-    await page.goto(`/${fixture}/index.html`);
+    // Don't wait for the page's load event: WebKit sometimes never fires it once the frame's
+    // document has been stopped. The notice below is what this test is about.
+    await page.goto(`/${fixture}/index.html`, { waitUntil: "domcontentloaded" });
     await expect(page.locator("#notice")).toContainText("wasn't started");
     const frame = await gameFrame(page);
     expect(await frame.evaluate(() => typeof window.__debug), "the game's script never ran").toBe("undefined");
